@@ -1,0 +1,17 @@
+{
+  "name": "tianxuan-test-platform-midscene",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "bridge": "node scripts/midscene_bridge.js",
+    "midscene": "npx tsx scripts/midscene_runner.ts"
+  },
+  "devDependencies": {
+    "@midscene/cli": "^1.9.1",
+    "@midscene/web": "^1.9.1",
+    "@playwright/test": "^1.60.0",
+    "dotenv": "^16.6.1",
+    "playwright": "^1.60.0",
+    "tsx": "^4.22.4"
+  }
+}

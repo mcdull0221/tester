@@ -1,0 +1,18 @@
+[client]
+# Disable Streamlit's native multipage sidebar navigation
+# (we use custom routing in app.py)
+showSidebarNavigation = false
+
+[theme]
+base = "dark"
+# Cyan accent — modern AI/tech feel
+primaryColor = "#06B6D4"
+# Slate palette for depth
+backgroundColor = "#0B1121"
+secondaryBackgroundColor = "#1E293B"
+textColor = "#E2E8F0"
+font = "sans serif"
+
+[server]
+# Increase upload size limit for document imports
+maxUploadSize = 50

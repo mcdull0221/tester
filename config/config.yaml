@@ -1,0 +1,138 @@
+project:
+  name: 智能体自动化测试平台
+  version: 0.1.0
+target:
+  base_url: https://app.example.com
+  login_url: https://app.example.com/#/auth/login
+storage:
+  case_store: excel
+  excel_path: data/cases/测试用例库.xlsx
+  sqlite_path: data/platform.db
+  feishu:
+    spreadsheet_token: ''
+    sheet_id_cases: ''
+    sheet_id_executions: ''
+    sheet_id_defects: ''
+knowledge_base:
+  vector_db: chromadb
+  chroma:
+    persist_dir: data/chroma_db
+    collection_name: test_knowledge
+  embedding:
+    provider: stub
+    model: text-embedding-3-small
+    local_model: BAAI/bge-m3
+  chunking:
+    chunk_size: 800
+    chunk_overlap: 100
+    strategy: semantic
+retrieval:
+  top_k: 8
+  similarity_threshold: 0.65
+  hybrid_search:
+    enabled: true
+    bm25_weight: 0.3
+  rerank:
+    enabled: false
+    model: ''
+case_generation:
+  max_cases_per_batch: 10
+  retrieval_top_k: 8
+  auto_approve_threshold: 0.85
+  default_review_status: 待评审
+  default_source_type: AI生成
+  multi_phase_enabled: true
+  pokb_binding:
+    enabled: true
+    selector_strategy: 智能推断
+prompts:
+  template_dir: prompts
+  case_generation: case_generation.yaml
+  case_review: case_review.yaml
+  step_parsing: step_parsing.yaml
+execution:
+  max_workers: 4
+  default_timeout: 60
+  max_retries: 3
+  retry_delay: 5
+  screenshot:
+    on_failure: true
+    on_each_step: true
+    format: png
+    quality: 80
+  web:
+    headless: true
+    viewport_width: 1920
+    viewport_height: 1080
+    default_browser: chromium
+    slow_mo: 0
+  miniprogram:
+    devtool_path: ''
+    project_path: ''
+integrations:
+  tapd:
+    enabled: false
+    api_base: https://api.tapd.cn
+    api_user: ***REMOVED***
+    api_password: ***REMOVED***
+    workspace_id: ''
+  feishu:
+    enabled: false
+    webhook_url: https://open.feishu.cn/open-apis/bot/v2/hook/***REMOVED***
+    app_id: ''
+    app_secret: ''
+    bitable:
+      app_token: ''
+      table_id: ''
+  lark_cli:
+    enabled: false
+    config_path: ~/.lark-cli/config.yaml
+ai:
+  generation_model: deepseek-v4-pro
+  execution_model: deepseek-v4-pro
+  diagnostic_model: deepseek-v4-pro
+  review_model: deepseek-v4-pro
+  max_tokens_per_call: 16384
+  temperature:
+    generation: 0.3
+    execution: 0.1
+    diagnostic: 0.5
+    review: 0.3
+logging:
+  level: INFO
+  log_dir: data/logs
+  format: '{time:YYYY-MM-DD HH:mm:ss.SSS} | {level: <8} | {name}:{function}:{line}
+    | {message}'
+  rotation: 100 MB
+  retention: 30 days
+ui:
+  enabled: false
+  type: streamlit
+  host: 127.0.0.1
+  port: 8501
+notification:
+  on_plan_complete: true
+  on_p0_p1_failure: true
+  on_bug_created: false
+  on_bug_resolved: true
+  on_acceptance_complete: true
+mcp:
+  figma:
+    enabled: false
+    server_url: https://mcp.figma.com/mcp
+    timeout: 60
+    auto_sync_on_connect: false
+  calicat:
+    enabled: false
+    server_url: https://www.calicat.cn/mcp
+    timeout: 60
+    auto_sync_on_connect: false
+midscene:
+  enabled: true
+  model_name: mimo-v2.5
+  base_url: https://token-plan-cn.xiaomimimo.com/v1
+  api_key: ***REMOVED***
+  model_family: qwen3-vl
+  max_tokens: 4096
+  temperature: 0.1
+  timeout_ms: 30000

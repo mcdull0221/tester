@@ -1,0 +1,57 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Environment files (use .env.example instead)
+.env
+.env.local
+.env.*.local
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Data directories (mounted at runtime)
+data/
+logs/
+
+# Test artifacts
+.pytest_cache/
+.coverage
+htmlcov/
+.coverage.*
+
+# Git
+.git/
+.gitignore
+.gitattributes
+
+# Node (if any frontend tooling)
+node_modules/
+
+# Docker
+Dockerfile
+docker-compose.yml
+.dockerignore
+
+# Project-specific
+*.db-journal
+*.db-wal
+*.db-shm

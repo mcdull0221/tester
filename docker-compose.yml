@@ -1,0 +1,72 @@
+version: "3.8"
+
+services:
+  # ── CLI / Batch Runner ────────────────────────────────────
+  platform:
+    build: .
+    image: agent-test-platform:latest
+    container_name: agent-test-platform
+    env_file:
+      - .env
+    environment:
+      - PYTHONUNBUFFERED=1
+    volumes:
+      # Persist data across container restarts
+      - ./data:/app/data
+      - ./logs:/app/logs
+      - ./config:/app/config:ro
+      - ./prompts:/app/prompts:ro
+    # Default: show status and exit
+    command: ["status"]
+    restart: "no"
+
+  # ── Scheduled Runner (cron-style) ─────────────────────────
+  scheduler:
+    build: .
+    image: agent-test-platform:latest
+    container_name: agent-test-scheduler
+    env_file:
+      - .env
+    environment:
+      - PYTHONUNBUFFERED=1
+    volumes:
+      - ./data:/app/data
+      - ./logs:/app/logs
+      - ./config:/app/config:ro
+      - ./prompts:/app/prompts:ro
+    # Override entrypoint to run scheduler daemon
+    entrypoint: ["python", "-m", "src.engines.scheduler"]
+    restart: unless-stopped
+
+  # ── Web Dashboard (Streamlit) ─────────────────────────────
+  dashboard:
+    build: .
+    image: agent-test-platform:latest
+    container_name: agent-test-dashboard
+    env_file:
+      - .env
+    environment:
+      - PYTHONUNBUFFERED=1
+    ports:
+      - "8501:8501"
+    volumes:
+      - ./data:/app/data
+      - ./logs:/app/logs
+      - ./config:/app/config:ro
+      - ./prompts:/app/prompts:ro
+    command: ["dashboard"]
+    restart: unless-stopped
+
+  # ── Optional: ChromaDB as a separate service ──────────────
+  # Uncomment if you want ChromaDB in client-server mode
+  # chroma:
+  #   image: chromadb/chroma:latest
+  #   container_name: agent-test-chroma
+  #   ports:
+  #     - "8000:8000"
+  #   volumes:
+  #     - ./data/chroma_db:/chroma/chroma
+  #   environment:
+  #     - IS_PERSISTENT=TRUE
+  #     - ANONYMIZED_TELEMETRY=FALSE
+  #   restart: unless-stopped

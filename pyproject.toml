@@ -1,0 +1,7 @@
+[tool.coverage.run]
+# CLI commands are thin arg→func dispatchers with no business logic.
+# Testing them would be testing argparse, not our code.
+omit = [
+    "src/cli/commands/*",
+    "src/cli/args.py",
+]
