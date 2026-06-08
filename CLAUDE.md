@@ -195,6 +195,16 @@ def _get_login_path(self):
 ```
 **影响**: `ensure_authenticated_headed()` 和 `_login_tianxuan()` 两个方法。正式环境打开滑块登录页可能 404 或行为不一致。同时正式环境的退出检测也要检查 `/auth/qrcode-login` 而非仅 `/auth/login`。
 
+### 16. loguru 不支持 %s 格式占位符
+```python
+# ❌ loguru 的 logger.info() 不做 %s 插值
+logger.info("[midscene] case=%s mode=%s", case_id, mode)
+
+# ✅ 用 f-string
+logger.info(f"[midscene] case={case_id} mode={mode}")
+```
+**影响**: 所有 `logger.info/debug/warning` 调用。loguru 的日志格式与 Python 标准 logging 不同，`%s` 占位符不会被替换。
+
 ---
 
 ## 📁 关键文件索引
@@ -212,6 +222,16 @@ def _get_login_path(self):
 | `scripts/export_xmind_cases.py` | XMind 导出 |
 | `scripts/import_excel_cases.py` | Excel 导入 (模板 10 列 + 旧格式兼容) |
 | `.streamlit/config.toml` | Streamlit 配置 (dark theme + 禁用原生 multipage) |
+
+---
+
+## 🛠️ Skills
+
+| Skill | 用途 | 触发场景 |
+|-------|------|---------|
+| `.claude/skills/midscene-debug.md` | Midscene 执行调试排查 | 执行失败、超时、0 步骤 |
+| `.claude/skills/prototype-to-cases.md` | 原型→测试用例生成 | 有新需求要设计用例 |
+| `.claude/skills/db-schema-change.md` | 数据库 schema 变更模板 | 需要给表加字段 |
 
 ---
 
