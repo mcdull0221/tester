@@ -364,6 +364,21 @@ async function main() {
     process.exit(1);
   }
 
+  // Log parsed tasks for debugging
+  for (const task of caseYaml.tasks) {
+    logToStderr(`Task: ${task.name} (${task.flow.length} steps)`);
+    task.flow.forEach((step, i) => {
+      const t = step as Record<string, unknown>;
+      const desc = t.aiTap ? `aiTap("${t.aiTap}")`
+        : t.aiInput ? `aiInput(..., "${(t.aiInput as string[])[1] || (t.aiInput as string[])[0]}")`
+        : t.aiAct ? `aiAct("${String(t.aiAct).substring(0, 40)}")`
+        : t.aiAssert ? `aiAssert("${String(t.aiAssert).substring(0, 40)}")`
+        : t.sleep ? `sleep(${t.sleep}ms)`
+        : 'unknown';
+      logToStderr(`  Step ${i + 1}: ${desc}`);
+    });
+  }
+
   const modelConfig = {
     MIDSCENE_MODEL_NAME: process.env.MIDSCENE_MODEL_NAME,
     MIDSCENE_MODEL_BASE_URL: process.env.MIDSCENE_MODEL_BASE_URL,
@@ -530,7 +545,14 @@ async function main() {
 
     for (let i = 0; i < task.flow.length; i++) {
       totalSteps++;
+      const stepStart = Date.now();
+      logToStderr(`  [${i + 1}/${task.flow.length}] 开始执行...`);
       const stepResult = await executeStep(agent, task.flow[i], i + 1, task.flow.length, debugMode);
+      const stepDuration = Date.now() - stepStart;
+      logToStderr(`  [${i + 1}/${task.flow.length}] 完成: ${stepResult.result} (${stepDuration}ms)`);
+      if (stepDuration > 60000) {
+        logToStderr(`  ⚠️ 警告: 步骤 ${i + 1} 耗时 ${Math.round(stepDuration / 1000)}s，可能卡在元素定位`);
+      }
       if (stepResult.result === 'pass') {
         totalPassed++;
       } else {

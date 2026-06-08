@@ -403,11 +403,10 @@ class TestRunMidsceneSubprocess:
         """When node binary is missing, returns error ExecutionResult."""
         from src.drivers.midscene_yaml import run_midscene_subprocess
 
-        # Mock subprocess.run to raise FileNotFoundError (node not found)
-        def mock_run(*args, **kwargs):
+        def mock_popen(*args, **kwargs):
             raise FileNotFoundError("node not found")
 
-        monkeypatch.setattr("src.drivers.midscene_yaml.subprocess.run", mock_run)
+        monkeypatch.setattr("src.drivers.midscene_yaml.subprocess.Popen", mock_popen)
 
         case = _make_case(
             test_steps=[_make_step(action="点击", selector_hint="按钮")]
@@ -417,13 +416,24 @@ class TestRunMidsceneSubprocess:
         assert "node" in result.fail_reason.lower() or "执行异常" in result.actual_result
 
     def test_returns_error_on_timeout(self, monkeypatch):
-        """When subprocess times out, returns timeout error."""
+        """When process hangs and timeout fires, returns timeout error."""
         from src.drivers.midscene_yaml import run_midscene_subprocess
+        import io
+        import threading
 
-        def mock_run(*args, **kwargs):
-            raise subprocess.TimeoutExpired(cmd="node", timeout=300)
+        class HangingProcess:
+            """Simulates a process that never finishes."""
+            pid = 99999
+            def __init__(self, *a, **kw):
+                self.stderr = io.StringIO("hanging...\n")
+            def poll(self):
+                return None  # Always running
+            def communicate(self, timeout=None):
+                return ("", "")
+            def kill(self):
+                pass
 
-        monkeypatch.setattr("src.drivers.midscene_yaml.subprocess.run", mock_run)
+        monkeypatch.setattr("src.drivers.midscene_yaml.subprocess.Popen", HangingProcess)
 
         case = _make_case(
             test_steps=[_make_step(action="点击", selector_hint="按钮")]
@@ -435,19 +445,26 @@ class TestRunMidsceneSubprocess:
     def test_builds_correct_command_for_cdp(self, monkeypatch):
         """CDP mode passes --cdp flag to node runner."""
         from src.drivers.midscene_yaml import run_midscene_subprocess
+        import io
 
         captured_cmd = []
 
-        def mock_run(cmd, **kwargs):
-            captured_cmd.extend(cmd)
-            # Return mock result with valid JSON
-            class MockResult:
-                stdout = '{"type": "step_result", "step": 1, "result": "pass", "duration": 100}\n{"type": "complete", "result": "pass", "passed": 1, "failed": 0, "total": 1}'
-                stderr = ""
-                returncode = 0
-            return MockResult()
+        class MockProcess:
+            pid = 12345
+            def __init__(self, cmd, **kw):
+                captured_cmd.extend(cmd)
+                stdout_json = '{"type": "step_result", "step": 1, "result": "pass", "duration": 100}\n{"type": "complete", "result": "pass", "passed": 1, "failed": 0, "total": 1}'
+                self.stdout = io.StringIO(stdout_json)
+                self.stderr = io.StringIO("")
+                self.returncode = 0
+            def poll(self):
+                return self.returncode
+            def communicate(self, timeout=None):
+                return (self.stdout.getvalue(), "")
+            def kill(self):
+                pass
 
-        monkeypatch.setattr("src.drivers.midscene_yaml.subprocess.run", mock_run)
+        monkeypatch.setattr("src.drivers.midscene_yaml.subprocess.Popen", MockProcess)
 
         case = _make_case(
             test_steps=[_make_step(action="点击", selector_hint="按钮")]
@@ -464,18 +481,26 @@ class TestRunMidsceneSubprocess:
     def test_builds_correct_command_for_bridge(self, monkeypatch):
         """Bridge mode passes --mode bridge to node runner."""
         from src.drivers.midscene_yaml import run_midscene_subprocess
+        import io
 
         captured_cmd = []
 
-        def mock_run(cmd, **kwargs):
-            captured_cmd.extend(cmd)
-            class MockResult:
-                stdout = '{"type": "complete", "result": "pass", "passed": 0, "failed": 0, "total": 0}'
-                stderr = ""
-                returncode = 0
-            return MockResult()
+        class MockProcess:
+            pid = 12345
+            returncode = 0
+            def __init__(self, cmd, **kw):
+                captured_cmd.extend(cmd)
+                stdout_json = '{"type": "complete", "result": "pass", "passed": 0, "failed": 0, "total": 0}'
+                self.stdout = io.StringIO(stdout_json)
+                self.stderr = io.StringIO("")
+            def poll(self):
+                return self.returncode
+            def communicate(self, timeout=None):
+                return (self.stdout.getvalue(), "")
+            def kill(self):
+                pass
 
-        monkeypatch.setattr("src.drivers.midscene_yaml.subprocess.run", mock_run)
+        monkeypatch.setattr("src.drivers.midscene_yaml.subprocess.Popen", MockProcess)
 
         case = _make_case(
             target_url="https://example.com",
@@ -490,19 +515,27 @@ class TestRunMidsceneSubprocess:
     def test_returns_midscene_stats(self, monkeypatch):
         """When Node.js runner returns cached steps, stats are populated."""
         from src.drivers.midscene_yaml import run_midscene_subprocess
+        import io
 
-        def mock_run(cmd, **kwargs):
-            class MockResult:
-                stdout = (
+        class MockProcess:
+            pid = 12345
+            def __init__(self, cmd, **kw):
+                stdout_json = (
                     '{"type": "step_result", "step": 1, "result": "pass", "duration": 100, "cached": true}\n'
                     '{"type": "step_result", "step": 2, "result": "pass", "duration": 3000, "cached": false}\n'
                     '{"type": "complete", "result": "pass", "passed": 2, "failed": 0, "total": 2}'
                 )
-                stderr = ""
-                returncode = 0
-            return MockResult()
+                self.stdout = io.StringIO(stdout_json)
+                self.stderr = io.StringIO("")
+                self.returncode = 0
+            def poll(self):
+                return self.returncode
+            def communicate(self, timeout=None):
+                return (self.stdout.getvalue(), "")
+            def kill(self):
+                pass
 
-        monkeypatch.setattr("src.drivers.midscene_yaml.subprocess.run", mock_run)
+        monkeypatch.setattr("src.drivers.midscene_yaml.subprocess.Popen", MockProcess)
 
         case = _make_case(
             test_steps=[

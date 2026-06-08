@@ -257,18 +257,18 @@ python scripts/import_excel_cases.py -i input.xlsx
 
 | 项目 | 说明 |
 |------|------|
-| **用途** | 读取 Calicat/modao 原型：`get_meta_data`（骨架）、`get_design_data`（样式）、`get_interaction_design_data`（交互）、`get_screenshots`（截图） |
+| **用途** | 读取 Calicat 原型：`get_meta_data`（骨架）、`get_design_data`（样式）、`get_interaction_design_data`（交互）、`get_screenshots`（截图） |
 | **认证** | 浏览器 OAuth 2.0（无静态 Token） |
 | **域名** | `https://www.calicat.cn` |
-| **能力** | ✅ **可以定位 modao.cc 原型 ID**（Calicat 与墨刀共享后端），需要 OAuth 授权后才能读取内容 |
+| **能力** | 仅读取 Calicat 自己的原型，不能读墨刀 |
 | **配置** | `~/.claude.json` → `mcpServers` |
 
 ### ⚠️ 重要区别
 
-- **墨刀 (modao.cc)** 和 **Calicat (calicat.cn)** 是 **两个不同产品**，域名不同、MCP 不同
-- **modao-proto-mcp ≠ 原型读取工具** — 它只能生成新原型，不能读已有原型
-- **Calicat MCP 可以读墨刀原型** — 因为共享后端，`get_meta_data("Hr9qOjb8tfn5pgiTwDIdre")` 能定位到 modao.cc 原型 ID
-- Calicat MCP 当前返回"无权限"是因为 OAuth 未完成授权，需要用户在浏览器中登录 calicat.cn 后重新授权
+- **墨刀 (modao.cc)** 和 **Calicat (calicat.cn)** 是 **两个完全不同的产品**，域名不同、MCP 不同、互不通用
+- **modao-proto-mcp** — 只能生成新原型，不能读已有原型
+- **Calicat MCP** — 只能读 Calicat 自己的原型，不能读墨刀
+- **读取墨刀原型** — 唯一方式是浏览器自动化（Playwright 或 Chrome MCP）
 
 ### ❌ 已踩坑：墨刀链接读取方式
 
@@ -282,12 +282,13 @@ python scripts/import_excel_cases.py -i input.xlsx
 
 > **结论：读取 modao.cc 原型内容的唯一方式是浏览器自动化。** 别再尝试 API 或 MCP 直接读取。
 
-### ✅ Calicat MCP 已验证
+### ✅ Calicat MCP 已验证（仅限 Calicat 自己的原型）
 
 | 测试文件 | URL | 结果 |
 |----------|-----|------|
 | 智能售卖数据管理系统 | `calicat.cn/design/2051914164513374208` | ✅ 完整读取（3 页面、546 frames、含样式和截图） |
-| 示例平台原型 | `modao.cc/proto/Hr9qOjb8tfn5pgiTwDIdre` | ⚠️ 定位成功但无权读（OAuth 待授权） |
+
+> ⚠️ Calicat MCP 不能读取墨刀(modao.cc)的原型。两个平台完全独立。
 
 ### 🐛 MCP 配置踩坑：cmd /c 包装
 

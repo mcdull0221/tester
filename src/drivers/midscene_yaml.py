@@ -285,6 +285,31 @@ def build_midscene_stats(parsed: list[dict]) -> dict | None:
 # Resolve project root once at module level
 _PROJECT_ROOT = str(Path(__file__).resolve().parent.parent.parent)
 
+# Module-level state for stop/cancel support
+_current_proc: subprocess.Popen | None = None
+_stop_event = None  # threading.Event, set from UI
+
+
+def stop_current_execution() -> bool:
+    """Kill the currently running Node.js subprocess.
+
+    Returns True if a process was killed, False if nothing was running.
+    """
+    import threading as _threading
+    global _current_proc, _stop_event
+
+    if _stop_event is not None:
+        _stop_event.set()
+
+    if _current_proc is not None and _current_proc.poll() is None:
+        try:
+            _current_proc.kill()
+            logger.info("[midscene] 进程已终止 (PID=%s)", _current_proc.pid)
+            return True
+        except Exception as e:
+            logger.warning("[midscene] 终止进程失败: %s", e)
+    return False
+
 
 def run_midscene_subprocess(
     case: TestCase,
@@ -300,6 +325,8 @@ def run_midscene_subprocess(
     It handles YAML conversion, subprocess invocation, output parsing, and
     result construction.
 
+    Uses Popen for real-time stderr streaming and cancellation support.
+
     Args:
         case: The test case to execute.
         mode: Node.js runner mode — 'playwright', 'playwright-headed', 'cdp', or 'bridge'.
@@ -310,7 +337,8 @@ def run_midscene_subprocess(
     Returns:
         ExecutionResult with step_results, midscene_stats, and runner_used='midscene'.
     """
-    from src.utils.config import get_midscene_config
+    import threading as _threading
+    global _current_proc, _stop_event
 
     # Determine effective mode
     if cdp_endpoint and mode == "playwright":
@@ -329,6 +357,11 @@ def run_midscene_subprocess(
 
     # Write YAML to temp file
     yaml_file = os.path.join(tempfile.gettempdir(), f"midscene_{case.case_id}.yaml")
+
+    # Cancellation event
+    stop_evt = _threading.Event()
+    _stop_event = stop_evt
+
     try:
         with open(yaml_file, 'w', encoding='utf-8') as f:
             f.write(yaml_content)
@@ -351,19 +384,80 @@ def run_midscene_subprocess(
         if effective_mode == 'cdp' and cdp_endpoint:
             cmd.extend(['--cdp', cdp_endpoint])
 
-        # Execute Node.js runner
-        logger.debug(f"[midscene] CMD: {' '.join(cmd[:5])}...")
-        proc_result = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            encoding='utf-8',
-            cwd=_PROJECT_ROOT,
-            timeout=300,
-        )
+        # Execute Node.js runner with Popen for real-time streaming
+        logger.info("[midscene] 启动执行: case=%s mode=%s", case.case_id, effective_mode)
+        logger.debug("[midscene] CMD: %s", ' '.join(cmd[:6]))
 
-        stdout_data = proc_result.stdout
-        stderr_data = proc_result.stderr
+        proc = subprocess.Popen(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            cwd=_PROJECT_ROOT,
+            encoding='utf-8',
+            errors='replace',
+        )
+        _current_proc = proc
+
+        # Read stderr in real-time (step-by-step logs from Node.js runner)
+        stderr_lines = []
+        def _read_stderr():
+            for line in iter(proc.stderr.readline, ''):
+                if not line:
+                    break
+                line = line.rstrip()
+                stderr_lines.append(line)
+                logger.info("[midscene:node] %s", line)
+
+        stderr_thread = _threading.Thread(target=_read_stderr, daemon=True)
+        stderr_thread.start()
+
+        # Read stdout (JSON results) after process finishes
+        # Use communicate with timeout for overall control
+        try:
+            # Wait for process with timeout, checking stop event periodically
+            timeout_s = 300
+            start_time = __import__('time').time()
+            while proc.poll() is None:
+                if stop_evt.is_set():
+                    proc.kill()
+                    stderr_thread.join(timeout=5)
+                    return ExecutionResult(
+                        case_id=case.case_id,
+                        result='错误',
+                        fail_reason='用户手动终止执行',
+                        actual_result='执行已被用户停止',
+                        runner_used='midscene',
+                    )
+                elapsed = __import__('time').time() - start_time
+                if elapsed > timeout_s:
+                    proc.kill()
+                    stderr_thread.join(timeout=5)
+                    return ExecutionResult(
+                        case_id=case.case_id,
+                        result='错误',
+                        fail_reason=f'执行超时 ({timeout_s}s)',
+                        actual_result='Node.js 执行器超时',
+                        runner_used='midscene',
+                    )
+                __import__('time').sleep(0.5)
+
+            # Process finished — collect output
+            stdout_data, _ = proc.communicate(timeout=10)
+            stderr_thread.join(timeout=5)
+
+        except Exception as e:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+            stderr_thread.join(timeout=5)
+            return ExecutionResult(
+                case_id=case.case_id,
+                result='错误',
+                fail_reason=str(e),
+                actual_result=f'执行异常: {str(e)[:200]}',
+                runner_used='midscene',
+            )
 
         # Parse results
         parsed = parse_runner_output(stdout_data.strip().split('\n'))
@@ -371,12 +465,13 @@ def run_midscene_subprocess(
         summary = get_execution_summary(parsed)
         midscene_stats = build_midscene_stats(parsed)
 
+        logger.info("[midscene] 执行完成: %s steps, result=%s", len(step_results), summary['result'])
+
         if not step_results:
-            # Fallback if no step results parsed
             step_results = [StepResult(
                 step=1, result='失败',
-                error=f'Node.js 执行器无输出。CMD: {" ".join(cmd[:4])}... '
-                      f'RC={proc_result.returncode} stderr: {stderr_data[:300]}',
+                error=f'Node.js 执行器无输出。RC={proc.returncode} '
+                      f'stderr: {"".join(stderr_lines[-10:])[:300]}',
             )]
 
         return ExecutionResult(
@@ -390,21 +485,17 @@ def run_midscene_subprocess(
             midscene_stats=midscene_stats,
         )
 
-    except subprocess.TimeoutExpired:
-        return ExecutionResult(
-            case_id=case.case_id,
-            result='错误',
-            fail_reason='执行超时 (300s)',
-            actual_result='Node.js 执行器超时',
-        )
     except Exception as e:
         return ExecutionResult(
             case_id=case.case_id,
             result='错误',
             fail_reason=str(e),
             actual_result=f'执行异常: {str(e)[:200]}',
+            runner_used='midscene',
         )
     finally:
+        _current_proc = None
+        _stop_event = None
         # Cleanup temp YAML
         try:
             os.unlink(yaml_file)

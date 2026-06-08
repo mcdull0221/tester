@@ -486,6 +486,14 @@ def _execute_case_impl(case, db_path, browser_type, headed, runner_type,
                         pass
 
         with st.spinner(f"执行中: {case_id} — {test_item[:60]} [{runner_type}]"):
+            # Show stop button during execution
+            stop_col1, stop_col2 = st.columns([3, 1])
+            with stop_col2:
+                if st.button("⏹ 停止执行", type="secondary", key=f"{exec_key}_stop",
+                             help="终止当前正在运行的 Node.js 子进程"):
+                    from src.drivers.midscene_yaml import stop_current_execution
+                    stop_current_execution()
+                    st.warning("已发送停止信号，等待进程终止...")
             exec_data = _run_in_worker_thread(_execute_in_worker)
 
         result = exec_data["result"]
