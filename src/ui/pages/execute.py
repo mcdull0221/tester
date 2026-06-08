@@ -493,7 +493,17 @@ def _execute_case_impl(case, db_path, browser_type, headed, runner_type,
                              help="终止当前正在运行的 Node.js 子进程"):
                     from src.drivers.midscene_yaml import stop_current_execution
                     stop_current_execution()
-                    st.warning("已发送停止信号，等待进程终止...")
+                    # Mark as stopped so rerun skips execution
+                    st.session_state[f"{exec_key}_stopped"] = True
+                    st.rerun()
+
+            # Check if execution was stopped during a rerun
+            if st.session_state.get(f"{exec_key}_stopped"):
+                del st.session_state[f"{exec_key}_stopped"]
+                st.session_state[f"{exec_key}_phase"] = "preflight"
+                st.warning("执行已被用户终止")
+                st.rerun()
+
             exec_data = _run_in_worker_thread(_execute_in_worker)
 
         result = exec_data["result"]

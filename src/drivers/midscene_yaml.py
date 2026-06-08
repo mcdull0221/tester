@@ -304,10 +304,10 @@ def stop_current_execution() -> bool:
     if _current_proc is not None and _current_proc.poll() is None:
         try:
             _current_proc.kill()
-            logger.info("[midscene] 进程已终止 (PID=%s)", _current_proc.pid)
+            logger.info(f"[midscene] 进程已终止 (PID={_current_proc.pid})")
             return True
         except Exception as e:
-            logger.warning("[midscene] 终止进程失败: %s", e)
+            logger.warning(f"[midscene] 终止进程失败: {e}")
     return False
 
 
@@ -385,8 +385,8 @@ def run_midscene_subprocess(
             cmd.extend(['--cdp', cdp_endpoint])
 
         # Execute Node.js runner with Popen for real-time streaming
-        logger.info("[midscene] 启动执行: case=%s mode=%s", case.case_id, effective_mode)
-        logger.debug("[midscene] CMD: %s", ' '.join(cmd[:6]))
+        logger.info(f"[midscene] 启动执行: case={case.case_id} mode={effective_mode}")
+        logger.debug(f"[midscene] CMD: {' '.join(cmd[:6])}")
 
         proc = subprocess.Popen(
             cmd,
@@ -406,7 +406,7 @@ def run_midscene_subprocess(
                     break
                 line = line.rstrip()
                 stderr_lines.append(line)
-                logger.info("[midscene:node] %s", line)
+                logger.info(f"[midscene:node] {line}")
 
         stderr_thread = _threading.Thread(target=_read_stderr, daemon=True)
         stderr_thread.start()
@@ -465,7 +465,7 @@ def run_midscene_subprocess(
         summary = get_execution_summary(parsed)
         midscene_stats = build_midscene_stats(parsed)
 
-        logger.info("[midscene] 执行完成: %s steps, result=%s", len(step_results), summary['result'])
+        logger.info(f"[midscene] 执行完成: {len(step_results)} steps, result={summary['result']}")
 
         if not step_results:
             step_results = [StepResult(
