@@ -16,19 +16,15 @@ env/
 .env.*
 
 # Data files (generated at runtime)
-data/pokb.db
-data/platform.db
-data/screenshots/
-data/page_snapshots/
-data/logs/
+data/
+!data/cases/.gitkeep
 
 # Logs
 logs/
 *.log
 
-# Excel exports
-data/cases/*.xlsx
-!data/cases/.gitkeep
+# Reports
+reports/
 
 # Test artifacts
 .pytest_cache/
