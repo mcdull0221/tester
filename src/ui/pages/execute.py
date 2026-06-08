@@ -142,7 +142,7 @@ def _render_single_execute(db_path: str):
         st.info("请选择一个用例或输入用例编号")
         return
 
-    if st.button("▶️ 执行", type="primary", use_container_width=True, key="single_exec_btn"):
+    if st.button("▶️ 执行", type="primary", width="stretch", key="single_exec_btn"):
         case = case_store.get(case_id)
         case_store.close()
 
@@ -291,7 +291,7 @@ def _render_login_waiting(case_id: str, exec_key: str, status_container):
 
     col1, col2 = st.columns(2)
     with col1:
-        if st.button("✅ 我已完成登录", type="primary", use_container_width=True,
+        if st.button("✅ 我已完成登录", type="primary", width="stretch",
                      key=f"{exec_key}_confirm"):
             if session:
                 if session.confirm_login():
@@ -310,7 +310,7 @@ def _render_login_waiting(case_id: str, exec_key: str, status_container):
                 status_container.error("会话已丢失，请取消后重新执行")
 
     with col2:
-        if st.button("❌ 取消执行", use_container_width=True,
+        if st.button("❌ 取消执行", width="stretch",
                      key=f"{exec_key}_cancel"):
             if session:
                 try:
@@ -655,7 +655,7 @@ def _render_batch_execute(db_path: str):
         st.info("没有匹配的用例")
         return
 
-    if st.button("▶️ 批量执行", type="primary", use_container_width=True, key="batch_exec_btn"):
+    if st.button("▶️ 批量执行", type="primary", width="stretch", key="batch_exec_btn"):
         case_store.close()
         runner_type = st.session_state.get("batch_runner_type", "pokb")
 

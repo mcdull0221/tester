@@ -118,15 +118,15 @@ def _render_plan_list(plan_store, case_store, db_path: str):
             # Actions
             col_act1, col_act2, col_act3, col_act4 = st.columns(4)
             with col_act1:
-                if st.button("▶️ 执行", key=f"run_{pid}", use_container_width=True):
+                if st.button("▶️ 执行", key=f"run_{pid}", width="stretch"):
                     plan_runner = st.session_state.get("plan_runner_type", "pokb")
                     _execute_plan(pid, db_path, plan_store, plan_browser, plan_runner)
             with col_act2:
-                if st.button("📊 报告", key=f"rpt_{pid}", use_container_width=True):
+                if st.button("📊 报告", key=f"rpt_{pid}", width="stretch"):
                     st.session_state["plan_for_report"] = pid
                     st.info("请到报告中心页面生成报告")
             with col_act3:
-                if status == "待执行" and st.button("🗑️ 关闭", key=f"close_{pid}", use_container_width=True):
+                if status == "待执行" and st.button("🗑️ 关闭", key=f"close_{pid}", width="stretch"):
                     try:
                         plan_store.update_status(pid, "已关闭")
                         st.success("计划已关闭")
@@ -134,7 +134,7 @@ def _render_plan_list(plan_store, case_store, db_path: str):
                     except ValueError as e:
                         st.error(str(e))
             with col_act4:
-                if cron and st.button("🕐 移除定时", key=f"rmcron_{pid}", use_container_width=True):
+                if cron and st.button("🕐 移除定时", key=f"rmcron_{pid}", width="stretch"):
                     plan_store.update(pid, cron_expression="")
                     st.success("定时已移除")
                     st.rerun()
@@ -265,7 +265,7 @@ def _render_create_form(plan_store, case_store):
 
         remark = st.text_area("备注 (可选)", placeholder="计划说明...")
 
-        submitted = st.form_submit_button("💾 保存计划", type="primary", use_container_width=True)
+        submitted = st.form_submit_button("💾 保存计划", type="primary", width="stretch")
 
         if submitted:
             # Read selected ids from session_state (set by reactive logic above)

@@ -38,7 +38,7 @@ def show():
         # ── Refresh & Scheduler Status ────────────────────
         col_refresh, col_sched, col_space = st.columns([1, 2, 3])
         with col_refresh:
-            if st.button("🔄 刷新数据", use_container_width=True, key="dash_refresh"):
+            if st.button("🔄 刷新数据", width="stretch", key="dash_refresh"):
                 st.rerun()
         with col_sched:
             scheduler = st.session_state.get("scheduler")
@@ -67,7 +67,7 @@ def show():
         ]
         for (label, page), col in zip(nav_items, nav_cols):
             with col:
-                if st.button(label, key=f"nav_{page}", use_container_width=True):
+                if st.button(label, key=f"nav_{page}", width="stretch"):
                     st.session_state["nav_page"] = page
                     st.rerun()
 
@@ -79,7 +79,7 @@ def show():
             import pandas as pd
             df = pd.DataFrame(daily)
             if "date" in df.columns and "pass_rate" in df.columns:
-                st.line_chart(df.set_index("date")["pass_rate"], use_container_width=True)
+                st.line_chart(df.set_index("date")["pass_rate"], width="stretch")
             else:
                 st.info("暂无足够数据绘制趋势图")
         else:
@@ -103,7 +103,7 @@ def show():
                     "严重度": list(sev_counts.keys()),
                     "数量": list(sev_counts.values()),
                 })
-                st.bar_chart(sev_df.set_index("严重度"), use_container_width=True)
+                st.bar_chart(sev_df.set_index("严重度"), width="stretch")
 
                 # Text summary
                 for sev, count in sev_counts.items():

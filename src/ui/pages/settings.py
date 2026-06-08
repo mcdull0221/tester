@@ -70,10 +70,10 @@ def show():
 
         col_test, col_save = st.columns([1, 3])
         with col_test:
-            if st.button("🔌 测试连接", key="settings_test_llm", use_container_width=True):
+            if st.button("🔌 测试连接", key="settings_test_llm", width="stretch"):
                 _test_llm_connection(api_key, api_base, llm_model, llm_provider)
         with col_save:
-            if st.button("💾 保存 AI 配置", type="primary", key="settings_save_ai", use_container_width=True):
+            if st.button("💾 保存 AI 配置", type="primary", key="settings_save_ai", width="stretch"):
                 update_env_var("LLM_PROVIDER", llm_provider)
                 update_env_var("OPENAI_API_KEY", api_key)
                 update_env_var("OPENAI_BASE_URL", api_base)
@@ -161,13 +161,13 @@ def show():
 
         col_test, col_save = st.columns([1, 3])
         with col_test:
-            if st.button("🔌 测试 Midscene 连接", key="settings_test_midscene", use_container_width=True):
+            if st.button("🔌 测试 Midscene 连接", key="settings_test_midscene", width="stretch"):
                 if not mc_api_key:
                     st.error("请先输入 API Key")
                 else:
                     _test_midscene_connection(mc_api_key, mc_base_url, mc_model)
         with col_save:
-            if st.button("💾 保存 Midscene 配置", type="primary", key="settings_save_midscene", use_container_width=True):
+            if st.button("💾 保存 Midscene 配置", type="primary", key="settings_save_midscene", width="stretch"):
                 update_env_var("MIDSCENE_ENABLED", str(mc_enabled))
                 update_env_var("MIDSCENE_MODEL_NAME", mc_model)
                 update_env_var("MIDSCENE_MODEL_BASE_URL", mc_base_url)
@@ -263,7 +263,7 @@ def show():
                 key="settings_workers",
             )
 
-        if st.button("💾 保存执行配置", type="primary", key="settings_save_exec", use_container_width=True):
+        if st.button("💾 保存执行配置", type="primary", key="settings_save_exec", width="stretch"):
             config.setdefault("execution", {})
             config["execution"]["default_timeout"] = timeout
             config["execution"]["max_retries"] = max_retries
@@ -310,7 +310,7 @@ def show():
 
         col_test, col_save = st.columns([1, 3])
         with col_test:
-            if st.button("📩 发送测试消息", key="settings_test_feishu", use_container_width=True):
+            if st.button("📩 发送测试消息", key="settings_test_feishu", width="stretch"):
                 if not webhook_url:
                     st.error("请先输入 Webhook URL")
                 else:
@@ -325,7 +325,7 @@ def show():
                     except Exception as e:
                         st.error(f"发送失败: {e}")
         with col_save:
-            if st.button("💾 保存通知配置", type="primary", key="settings_save_notif", use_container_width=True):
+            if st.button("💾 保存通知配置", type="primary", key="settings_save_notif", width="stretch"):
                 update_env_var("FEISHU_WEBHOOK_URL", webhook_url)
                 config.setdefault("notification", {})
                 config["notification"]["on_plan_complete"] = on_plan
@@ -355,7 +355,7 @@ def show():
 
         col_backup, col_reset = st.columns(2)
         with col_backup:
-            if st.button("📦 备份数据库", key="settings_backup", use_container_width=True):
+            if st.button("📦 备份数据库", key="settings_backup", width="stretch"):
                 try:
                     backup_dir = _PROJECT_ROOT / "data" / "backups"
                     backup_dir.mkdir(parents=True, exist_ok=True)
@@ -371,14 +371,14 @@ def show():
 
         with col_reset:
             if st.button("🔄 重置数据库", key="settings_reset", type="secondary",
-                         use_container_width=True, help="⚠️ 此操作不可逆"):
+                         width="stretch", help="⚠️ 此操作不可逆"):
                 st.session_state["settings_reset_confirm"] = True
 
         if st.session_state.get("settings_reset_confirm"):
             st.error("⚠️ 确认要重置数据库吗？所有数据将丢失！")
             col_yes, col_no = st.columns(2)
             with col_yes:
-                if st.button("✅ 确认重置", key="settings_reset_yes", use_container_width=True):
+                if st.button("✅ 确认重置", key="settings_reset_yes", width="stretch"):
                     try:
                         for p in [db_path, doc_db_path]:
                             if p.exists():
@@ -388,7 +388,7 @@ def show():
                     except Exception as e:
                         st.error(f"重置失败: {e}")
             with col_no:
-                if st.button("❌ 取消", key="settings_reset_no", use_container_width=True):
+                if st.button("❌ 取消", key="settings_reset_no", width="stretch"):
                     st.session_state["settings_reset_confirm"] = False
                     st.rerun()
 

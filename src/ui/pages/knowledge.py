@@ -135,7 +135,7 @@ def _render_upload_tab(project_name: str, doc_store):
     for f in uploaded_files:
         st.caption(f"  • {f.name} ({_format_size_file(f.size)})")
 
-    if st.button("🚀 开始导入", type="primary", use_container_width=True, key="kb_start_import"):
+    if st.button("🚀 开始导入", type="primary", width="stretch", key="kb_start_import"):
         _ingest_files(uploaded_files, upload_project, module_name)
 
 
@@ -299,7 +299,7 @@ def _render_pokb_tab():
 
             col_btn, col_status = st.columns([1, 3])
             with col_btn:
-                if st.button("🔍 开始爬取", type="primary", use_container_width=True, key="pokb_crawl_btn"):
+                if st.button("🔍 开始爬取", type="primary", width="stretch", key="pokb_crawl_btn"):
                     _run_vision_crawl(crawl_url, crawl_name)
 
         st.divider()

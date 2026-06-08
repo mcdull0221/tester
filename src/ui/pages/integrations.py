@@ -45,15 +45,15 @@ def _render_tapd_card():
 
     col_fetch, col_push, col_list = st.columns(3)
     with col_fetch:
-        if st.button("📥 拉取缺陷", key="tapd_fetch", use_container_width=True,
+        if st.button("📥 拉取缺陷", key="tapd_fetch", width="stretch",
                      disabled=not client.is_configured):
             _tapd_fetch_bugs(client)
     with col_push:
-        if st.button("📤 批量推送", key="tapd_push", use_container_width=True,
+        if st.button("📤 批量推送", key="tapd_push", width="stretch",
                      disabled=not client.is_configured):
             _tapd_push_bugs()
     with col_list:
-        if st.button("📋 查看远程", key="tapd_list", use_container_width=True,
+        if st.button("📋 查看远程", key="tapd_list", width="stretch",
                      disabled=not client.is_configured):
             _tapd_list_bugs(client)
 
@@ -240,7 +240,7 @@ def _render_feishu_card():
         col_sync, col_schema = st.columns(2)
         with col_sync:
             if st.button("🔄 同步全部未关闭缺陷", key="bt_sync_all",
-                         use_container_width=True):
+                         width="stretch"):
                 with st.spinner("同步中..."):
                     try:
                         from src.integrations.bitable_sync import BitableSyncService
@@ -251,7 +251,7 @@ def _render_feishu_card():
                         st.error(f"同步失败: {e}")
         with col_schema:
             if st.button("📋 初始化表格列", key="bt_schema",
-                         use_container_width=True):
+                         width="stretch"):
                 with st.spinner("创建列..."):
                     try:
                         from src.integrations.bitable_sync import BitableSyncService
@@ -296,7 +296,7 @@ def _render_mcp_card():
 
                 col_sync, col_proj = st.columns(2)
                 with col_sync:
-                    if st.button(f"🔄 同步", key=f"mcp_sync_{name}", use_container_width=True):
+                    if st.button(f"🔄 同步", key=f"mcp_sync_{name}", width="stretch"):
                         with st.spinner(f"同步 {name}..."):
                             try:
                                 from src.mcp_connectors.sync_pipeline import MCPSyncPipeline
@@ -308,7 +308,7 @@ def _render_mcp_card():
                             except Exception as e:
                                 st.error(f"同步失败: {e}")
                 with col_proj:
-                    if st.button(f"📋 项目列表", key=f"mcp_proj_{name}", use_container_width=True):
+                    if st.button(f"📋 项目列表", key=f"mcp_proj_{name}", width="stretch"):
                         try:
                             projects = connector.list_projects()
                             if projects:

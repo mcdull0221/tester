@@ -48,7 +48,7 @@ def _render_scheduler_banner(db_path: str):
 
     with col_config:
         if is_running:
-            if st.button("⏹️ 停止调度器", type="primary", key="sched_stop", use_container_width=True):
+            if st.button("⏹️ 停止调度器", type="primary", key="sched_stop", width="stretch"):
                 try:
                     scheduler.stop()
                     st.session_state["scheduler"] = None
@@ -81,7 +81,7 @@ def _render_scheduler_banner(db_path: str):
             )
 
             # Start button
-            if col_d.button("▶️ 启动", type="primary", key="sched_start", use_container_width=True):
+            if col_d.button("▶️ 启动", type="primary", key="sched_start", width="stretch"):
                 from src.engines.cron_scheduler import CronScheduler
 
                 sched = CronScheduler(
@@ -151,7 +151,7 @@ def _render_scheduled_plans(db_path: str):
                         placeholder="0 9 * * 1-5",
                     )
                 with col_b:
-                    if st.button("💾 更新", key=f"upd_cron_{pid}", use_container_width=True):
+                    if st.button("💾 更新", key=f"upd_cron_{pid}", width="stretch"):
                         from src.engines.cron_scheduler import parse_cron as pc
                         if new_cron.strip() and not pc(new_cron.strip()):
                             st.warning("Cron 表达式当前不匹配，但已保存。")
@@ -159,7 +159,7 @@ def _render_scheduled_plans(db_path: str):
                         st.success("定时配置已更新")
                         st.rerun()
                 with col_c:
-                    if st.button("🗑️ 移除定时", key=f"rm_cron_{pid}", use_container_width=True):
+                    if st.button("🗑️ 移除定时", key=f"rm_cron_{pid}", width="stretch"):
                         store.update(pid, cron_expression="", next_run_at="")
                         st.success("定时已移除")
                         st.rerun()
@@ -215,7 +215,7 @@ def _render_add_schedule_form(db_path: str):
                     st.info(f"ℹ️ `{cron_expr}` — 当前时间不匹配，将在下个匹配时刻执行。")
                 st.caption(_describe_cron(cron_expr.strip()))
 
-            submitted = st.form_submit_button("💾 保存定时", type="primary", use_container_width=True)
+            submitted = st.form_submit_button("💾 保存定时", type="primary", width="stretch")
 
             if submitted:
                 if not selected_label:
@@ -242,7 +242,7 @@ def _render_add_schedule_form(db_path: str):
         }
         for (label, expr), col in zip(presets.items(), preset_cols):
             with col:
-                if st.button(label, key=f"preset_{label}", use_container_width=True):
+                if st.button(label, key=f"preset_{label}", width="stretch"):
                     st.session_state["sched_cron_input"] = expr
                     st.rerun()
 

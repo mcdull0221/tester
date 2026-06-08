@@ -79,7 +79,7 @@ def _render_plan_report(db_path: str):
             # Clear after use
             st.session_state["plan_for_report"] = ""
 
-        if st.button("📊 生成报告", type="primary", use_container_width=True, key="gen_plan_report"):
+        if st.button("📊 生成报告", type="primary", width="stretch", key="gen_plan_report"):
             plan = plan_options[selected_label]
             plan_id = plan.get("plan_id", "")
 
@@ -103,7 +103,7 @@ def _render_plan_report(db_path: str):
                             file_name=f"plan_report_{plan_id}.html",
                             mime="text/html",
                             key="dl_plan_html",
-                            use_container_width=True,
+                            width="stretch",
                         )
                     else:
                         # PDF — result is a file path
@@ -117,7 +117,7 @@ def _render_plan_report(db_path: str):
                                 file_name=f"plan_report_{plan_id}.pdf",
                                 mime="application/pdf",
                                 key="dl_plan_pdf",
-                                use_container_width=True,
+                                width="stretch",
                             )
                         except FileNotFoundError:
                             st.warning("PDF 文件未找到，可能 WeasyPrint 未安装。")
@@ -142,7 +142,7 @@ def _render_defect_report(db_path: str):
             help="统计最近 N 天内的缺陷",
         )
 
-    if st.button("🐛 生成缺陷报告", type="primary", use_container_width=True, key="gen_defect_report"):
+    if st.button("🐛 生成缺陷报告", type="primary", width="stretch", key="gen_defect_report"):
         with st.spinner(f"生成最近 {days} 天缺陷报告..."):
             try:
                 from src.reports.report_generator import ReportGenerator
@@ -159,7 +159,7 @@ def _render_defect_report(db_path: str):
                     file_name=f"defect_report_{days}d.html",
                     mime="text/html",
                     key="dl_defect_html",
-                    use_container_width=True,
+                    width="stretch",
                 )
 
             except Exception as e:

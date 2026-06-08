@@ -210,7 +210,7 @@ def _render_create_case_form(store) -> None:
         with col4:
             sub_function = st.text_input("子功能", placeholder="可选")
 
-        submitted = st.form_submit_button("💾 保存用例", type="primary", use_container_width=True)
+        submitted = st.form_submit_button("💾 保存用例", type="primary", width="stretch")
 
         if submitted:
             if not test_item.strip():
@@ -328,9 +328,9 @@ def _render_case_edit_form(case, store) -> None:
         # Cancel / Save
         cc1, cc2 = st.columns([1, 3])
         with cc1:
-            cancel = st.form_submit_button("取消", use_container_width=True)
+            cancel = st.form_submit_button("取消", width="stretch")
         with cc2:
-            submitted = st.form_submit_button("💾 保存修改", type="primary", use_container_width=True)
+            submitted = st.form_submit_button("💾 保存修改", type="primary", width="stretch")
 
         if cancel:
             st.session_state.pop("editing_case_id", None)
@@ -399,7 +399,7 @@ def _render_case_detail_with_edit_button(case) -> None:
     cid = _attr(case, "case_id", "")
     col_a, col_b = st.columns([1, 5])
     with col_a:
-        if st.button("✏️ 编辑用例", key=f"edit_btn_{cid}", type="secondary", use_container_width=True):
+        if st.button("✏️ 编辑用例", key=f"edit_btn_{cid}", type="secondary", width="stretch"):
             # Pre-seed steps into session state
             steps = _attr(case, "test_steps", None)
             step_dicts = _test_steps_to_dicts(steps) if steps is not None else []
@@ -432,7 +432,7 @@ def _render_batch_checkbox_table(cases: list) -> list[str]:
 
     edited_df = st.data_editor(
         df,
-        use_container_width=True,
+        width="stretch",
         hide_index=True,
         column_config={
             "选择": st.column_config.CheckboxColumn("选择", width="small"),
@@ -461,22 +461,22 @@ def _render_batch_action_bar(store, selected_ids: list[str], db_path: str) -> No
 
     c1, c2, c3, c4 = st.columns(4)
     with c1:
-        if st.button("✅ 启用", key="batch_enable", use_container_width=True):
+        if st.button("✅ 启用", key="batch_enable", width="stretch"):
             count = store.batch_update_status(selected_ids, "启用")
             st.success(f"已启用 {count} 条")
             st.rerun()
     with c2:
-        if st.button("🚫 禁用", key="batch_disable", use_container_width=True):
+        if st.button("🚫 禁用", key="batch_disable", width="stretch"):
             count = store.batch_update_status(selected_ids, "禁用")
             st.success(f"已禁用 {count} 条")
             st.rerun()
     with c3:
-        if st.button("🗑 废弃", key="batch_deprecate", use_container_width=True):
+        if st.button("🗑 废弃", key="batch_deprecate", width="stretch"):
             count = store.batch_update_status(selected_ids, "废弃")
             st.success(f"已废弃 {count} 条")
             st.rerun()
     with c4:
-        if st.button("📋 加入测试计划", key="batch_to_plan", use_container_width=True):
+        if st.button("📋 加入测试计划", key="batch_to_plan", width="stretch"):
             st.session_state["batch_case_ids"] = selected_ids
             st.session_state["show_batch_plan_form"] = True
             st.rerun()
@@ -498,7 +498,7 @@ def _render_batch_plan_form(db_path: str, case_ids: list, case_store):
     with col1:
         plan_mode = st.radio("选择方式", ["新建计划", "已有计划"], horizontal=True, key="batch_plan_mode")
     with col2:
-        if st.button("❌ 取消", key="cancel_batch_plan", use_container_width=True):
+        if st.button("❌ 取消", key="cancel_batch_plan", width="stretch"):
             st.session_state["show_batch_plan_form"] = False
             st.session_state["batch_case_ids"] = []
             st.rerun()
@@ -511,7 +511,7 @@ def _render_batch_plan_form(db_path: str, case_ids: list, case_store):
                 plan_type = st.selectbox("计划类型", ["冒烟测试", "回归测试", "全量测试", "自定义"])
                 remark = st.text_area("备注 (可选)")
 
-                if st.form_submit_button("💾 创建并添加", type="primary", use_container_width=True):
+                if st.form_submit_button("💾 创建并添加", type="primary", width="stretch"):
                     if not plan_name:
                         st.error("请输入计划名称")
                     else:
@@ -538,7 +538,7 @@ def _render_batch_plan_form(db_path: str, case_ids: list, case_store):
                 st.info("暂无已有计划，请选择「新建计划」")
             else:
                 selected_label = st.selectbox("选择计划", list(plan_options.keys()), key="batch_existing_plan")
-                if st.button("➕ 添加到此计划", type="primary", key="batch_add_existing", use_container_width=True):
+                if st.button("➕ 添加到此计划", type="primary", key="batch_add_existing", width="stretch"):
                     plan = plan_options[selected_label]
                     try:
                         plan_store.add_cases(plan["plan_id"], case_ids)
@@ -703,7 +703,7 @@ def show():
         # ── R2: Create Case button ──────────
         col_title, col_create = st.columns([3, 1])
         with col_create:
-            if st.button("➕ 新建用例", type="primary", use_container_width=True):
+            if st.button("➕ 新建用例", type="primary", width="stretch"):
                 st.session_state["show_create_form"] = True
 
         if st.session_state.get("show_create_form"):

@@ -190,7 +190,7 @@ def show():
                                 mcp_inputs[mcp_name] = user_input.strip()
 
             # ── Generate Button ──
-            if st.button("🚀 开始分析并生成", type="primary", use_container_width=True, key="btn_generate"):
+            if st.button("🚀 开始分析并生成", type="primary", width="stretch", key="btn_generate"):
                 file_text = "\n\n".join(file_texts)
                 has_files = bool(file_text.strip())
                 has_urls = bool(urls)
@@ -349,25 +349,25 @@ def show():
                         col_a, col_b, col_c, col_d = st.columns(4)
 
                         with col_a:
-                            if st.button("✅ 通过", key=f"approve_{case_id}", use_container_width=True):
+                            if st.button("✅ 通过", key=f"approve_{case_id}", width="stretch"):
                                 store.update_review(case_id, "评审通过", reviewer="WebUI")
                                 st.success(f"{case_id} 评审通过！")
                                 st.rerun()
 
                         with col_b:
                             edit_key = f"edit_expanded_{case_id}"
-                            if st.button("✏️ 需修改", key=f"edit_{case_id}", use_container_width=True):
+                            if st.button("✏️ 需修改", key=f"edit_{case_id}", width="stretch"):
                                 st.session_state[edit_key] = not st.session_state.get(edit_key, False)
                                 st.rerun()
 
                         with col_c:
                             regen_key = f"regen_expanded_{case_id}"
-                            if st.button("🔄 不通过", key=f"regen_{case_id}", use_container_width=True):
+                            if st.button("🔄 不通过", key=f"regen_{case_id}", width="stretch"):
                                 st.session_state[regen_key] = not st.session_state.get(regen_key, False)
                                 st.rerun()
 
                         with col_d:
-                            if st.button("🗑️ 废弃", key=f"discard_{case_id}", use_container_width=True):
+                            if st.button("🗑️ 废弃", key=f"discard_{case_id}", width="stretch"):
                                 store.delete(case_id)
                                 st.warning(f"{case_id} 已废弃")
                                 st.rerun()
@@ -465,7 +465,7 @@ def show():
                                     step_df = _pd.DataFrame(step_rows)
                                     edited_df = st.data_editor(
                                         step_df,
-                                        use_container_width=True,
+                                        width="stretch",
                                         hide_index=True,
                                         num_rows="dynamic",
                                         key=f"edit_steps_table_{case_id}",
@@ -493,7 +493,7 @@ def show():
 
                                 col_save1, col_save2 = st.columns(2)
                                 with col_save1:
-                                    if st.button("💾 保存修改", key=f"save_edit_{case_id}", type="primary", use_container_width=True):
+                                    if st.button("💾 保存修改", key=f"save_edit_{case_id}", type="primary", width="stretch"):
                                         try:
                                             from src.storage.case_model import TestStep, TestCase
 
@@ -535,7 +535,7 @@ def show():
                                         except Exception as e:
                                             st.error(f"保存失败: {e}")
                                 with col_save2:
-                                    if st.button("取消", key=f"cancel_edit_{case_id}", use_container_width=True):
+                                    if st.button("取消", key=f"cancel_edit_{case_id}", width="stretch"):
                                         st.session_state[edit_key] = False
                                         st.rerun()
 
@@ -554,7 +554,7 @@ def show():
 
                                 col_r1, col_r2 = st.columns(2)
                                 with col_r1:
-                                    if st.button("🔄 确认重新生成", key=f"do_regen_{case_id}", type="primary", use_container_width=True):
+                                    if st.button("🔄 确认重新生成", key=f"do_regen_{case_id}", type="primary", width="stretch"):
                                         if not direction.strip():
                                             st.error("请输入修改方向")
                                         else:
@@ -587,7 +587,7 @@ def show():
                                             except Exception as e:
                                                 st.error(f"重新生成失败: {e}")
                                 with col_r2:
-                                    if st.button("取消", key=f"cancel_regen_{case_id}", use_container_width=True):
+                                    if st.button("取消", key=f"cancel_regen_{case_id}", width="stretch"):
                                         st.session_state[regen_key] = False
                                         st.rerun()
 

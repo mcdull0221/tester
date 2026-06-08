@@ -49,12 +49,12 @@ def show():
         df_pass = df_pass[df_pass["total"] > 0]
         if not df_pass.empty:
             chart_data = df_pass.set_index("date")[["passed", "failed", "skipped"]]
-            st.bar_chart(chart_data, use_container_width=True)
+            st.bar_chart(chart_data, width="stretch")
 
             # Pass rate line
             st.caption("通过率变化")
             rate_data = df_pass.set_index("date")[["pass_rate"]]
-            st.line_chart(rate_data, use_container_width=True)
+            st.line_chart(rate_data, width="stretch")
         else:
             st.info("所选时间范围内无执行数据")
     else:
@@ -71,7 +71,7 @@ def show():
         df_def = df_def[df_def["count"] > 0]
         if not df_def.empty:
             chart_def = df_def.set_index("date")[["count"]]
-            st.bar_chart(chart_def, use_container_width=True)
+            st.bar_chart(chart_def, width="stretch")
         else:
             st.info("所选时间范围内无新增缺陷")
     else:
@@ -96,7 +96,7 @@ def show():
                     "total": "总计",
                     "fail_rate": st.column_config.NumberColumn("失败率", format="%.1f%%"),
                 },
-                use_container_width=True,
+                width="stretch",
                 hide_index=True,
             )
         else:

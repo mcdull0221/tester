@@ -104,7 +104,7 @@ def show():
                     key="batch_assignee",
                 )
             with col_batch3:
-                if new_status_batch and st.button("✅ 执行批量更新", key="batch_apply", use_container_width=True):
+                if new_status_batch and st.button("✅ 执行批量更新", key="batch_apply", width="stretch"):
                     _apply_batch(store, selected_ids, new_status_batch, batch_assignee, db_path)
 
         # ── Table ────────────────────────────────────────
@@ -121,7 +121,7 @@ def show():
             })
 
         df = pd.DataFrame(df_data)
-        st.dataframe(df, use_container_width=True, hide_index=True)
+        st.dataframe(df, width="stretch", hide_index=True)
 
         # ── Detail + Actions ─────────────────────────────
         selected = st.selectbox(
@@ -167,7 +167,7 @@ def show():
                             placeholder="输入处理人名称",
                         )
                     with col_btn:
-                        if st.button("💾 分配", key=f"btn_assign_{selected}", use_container_width=True):
+                        if st.button("💾 分配", key=f"btn_assign_{selected}", width="stretch"):
                             if new_assignee != defect.get("assigned_to", ""):
                                 store.assign(selected, new_assignee)
                                 st.success("处理人已更新")
@@ -194,7 +194,7 @@ def show():
             unsynced_count = sum(1 for d in all_defects if not d.get("tapd_id"))
             if st.button(
                 f"📤 同步到 TAPD ({unsynced_count} 条未同步)",
-                use_container_width=True,
+                width="stretch",
                 key="tapd_batch_sync",
             ):
                 _batch_sync_tapd(all_defects, store)
@@ -205,12 +205,12 @@ def show():
             )
             if st.button(
                 f"📊 同步到多维表格 ({unsynced_bt} 条)",
-                use_container_width=True,
+                width="stretch",
                 key="bitable_batch_sync",
             ):
                 _batch_sync_bitable(all_defects, db_path)
         with col_c:
-            if st.button("🔄 刷新列表", use_container_width=True, key="refresh_defects"):
+            if st.button("🔄 刷新列表", width="stretch", key="refresh_defects"):
                 st.rerun()
 
     finally:
@@ -245,7 +245,7 @@ def _render_status_buttons(store, defect: dict):
             if st.button(
                 f"{icon} {target}",
                 key=f"status_{bug_id}_{target}",
-                use_container_width=True,
+                width="stretch",
             ):
                 try:
                     store.update_status(bug_id, target)
@@ -280,12 +280,12 @@ def _render_diagnosis(bug_id: str, defect: dict, db_path: str):
             | 置信度 | {result.confidence:.0%} |
             | 建议 | {result.suggestion} |
             """)
-            if st.button("🔄 重新诊断", key=f"redig_{bug_id}", use_container_width=True):
+            if st.button("🔄 重新诊断", key=f"redig_{bug_id}", width="stretch"):
                 del st.session_state[diag_key]
                 st.rerun()
         return
 
-    if st.button("🔍 AI 诊断", key=f"diag_btn_{bug_id}", use_container_width=True):
+    if st.button("🔍 AI 诊断", key=f"diag_btn_{bug_id}", width="stretch"):
         with st.spinner("AI 正在分析失败原因..."):
             try:
                 from src.agents.diagnostic import DiagnosticAgent
@@ -316,12 +316,12 @@ def _render_acceptance(bug_id: str, defect: dict, db_path: str):
         if result.rerun_results:
             for case_id, passed, dur in result.rerun_results:
                 st.caption(f"  {'✅' if passed else '❌'} {case_id} ({dur}ms)")
-        if st.button("🔄 重新验收", key=f"reacc_{bug_id}", use_container_width=True):
+        if st.button("🔄 重新验收", key=f"reacc_{bug_id}", width="stretch"):
             del st.session_state[acc_key]
             st.rerun()
         return
 
-    if st.button("✅ 验收修复", key=f"acc_btn_{bug_id}", type="primary", use_container_width=True):
+    if st.button("✅ 验收修复", key=f"acc_btn_{bug_id}", type="primary", width="stretch"):
         with st.spinner("正在重新执行用例验证修复..."):
             try:
                 from src.agents.acceptance import AcceptanceAgent
@@ -343,7 +343,7 @@ def _render_tapd_sync(bug_id: str, defect: dict):
         st.caption(f"🔗 已同步 TAPD: {tapd_id}")
         return
 
-    if st.button("📤 同步到 TAPD", key=f"tapd_{bug_id}", use_container_width=True):
+    if st.button("📤 同步到 TAPD", key=f"tapd_{bug_id}", width="stretch"):
         with st.spinner("同步到 TAPD..."):
             try:
                 from src.integrations.tapd_client import TapdClient
@@ -455,7 +455,7 @@ def _render_bitable_sync(bug_id: str, defect: dict):
         st.caption(f"📊 已同步多维表格: {bitable_id[:12]}***")
         return
 
-    if st.button("📊 同步到多维表格", key=f"bt_sync_{bug_id}", use_container_width=True):
+    if st.button("📊 同步到多维表格", key=f"bt_sync_{bug_id}", width="stretch"):
         with st.spinner("同步到多维表格..."):
             try:
                 from src.integrations.feishu_app_client import FeishuAppClient

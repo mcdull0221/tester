@@ -160,7 +160,7 @@ def render_case_detail(case, expanded: bool = True) -> None:
                     steps_df = pd.DataFrame(steps_data)
                     st.dataframe(
                         steps_df,
-                        use_container_width=True,
+                        width="stretch",
                         hide_index=True,
                         column_config={
                             "步骤": st.column_config.NumberColumn(width="small"),
