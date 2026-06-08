@@ -58,5 +58,8 @@ package-lock.json
 # Midscene cache
 midscene_cache/
 
+# Midscene reports
+midscene_run/report/
+
 # Documentation (not tracked)
 docs/
