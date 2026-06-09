@@ -68,6 +68,8 @@ class CaseStore(SchemaMigration):
         (3, "add target_url column", "ALTER TABLE test_cases ADD COLUMN target_url TEXT DEFAULT '';"),
         (4, "add exec_mode column", "ALTER TABLE test_cases ADD COLUMN exec_mode TEXT NOT NULL DEFAULT 'dom';"),
         (5, "add midscene_cache_id column", "ALTER TABLE test_cases ADD COLUMN midscene_cache_id TEXT;"),
+        (6, "add api_base_url column", "ALTER TABLE test_cases ADD COLUMN api_base_url TEXT DEFAULT '';"),
+        (7, "add api_auth_token column", "ALTER TABLE test_cases ADD COLUMN api_auth_token TEXT DEFAULT '';"),
     ]
 
     def __init__(self, db_path: str = "data/platform.db"):

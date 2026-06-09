@@ -42,15 +42,20 @@ class ApiRunner:
 
     def execute_case(
         self, case: TestCase, session_manager=None,
+        api_details: dict[int, dict] | None = None,
     ) -> ExecutionResult:
         """执行单条 API 测试用例。
 
-        session_manager 参数保持接口兼容，API 模式不使用。
+        Args:
+            case: 测试用例（exec_mode="api"）
+            session_manager: 保持接口兼容，API 模式不使用
+            api_details: {step_index: {api_method, api_url, ...}} 扩展表数据
         """
         t_start = time.time()
         logger.info(f"[API] 执行用例: [{case.case_id}] {case.test_item}")
 
         self._session_vars.clear()
+        self._api_details = api_details or {}
 
         # 解析 base_url：用例级覆盖 > 构造器默认
         base_url = case.api_base_url or self._base_url
@@ -84,7 +89,7 @@ class ApiRunner:
                     if sr.result == "失败":
                         break
 
-            all_passed = all(sr.result == "通过" for sr in step_results)
+            all_passed = all(sr.result in ("通过", "跳过") for sr in step_results)
             fail_reason = "" if all_passed else self._collect_fail_reasons(step_results)
             return ExecutionResult(
                 case_id=case.case_id,
@@ -136,15 +141,20 @@ class ApiRunner:
 
     # ── HTTP 请求执行 ──
 
+    def _get_api_detail(self, step: "Any") -> dict:
+        """获取步骤的 API 详情（从扩展表数据）。"""
+        return self._api_details.get(step.step - 1, {})
+
     def _exec_api_call(self, step: "Any", t0: float) -> StepResult:
         """发送 HTTP 请求并断言。"""
-        method = (step.api_method or "GET").upper()
-        url = self._resolve_url(step.api_url or step.data)
+        detail = self._get_api_detail(step)
+        method = (detail.get("api_method") or "GET").upper()
+        url = self._resolve_url(detail.get("api_url") or step.data)
 
         # 解析 headers / body / params（支持模板变量）
-        headers = self._parse_json_field(step.api_headers)
-        body = self._interpolate(step.api_body) if step.api_body else None
-        params = self._parse_json_field(step.api_query_params)
+        headers = self._parse_json_field(detail.get("api_headers", ""))
+        body = self._interpolate(detail.get("api_body", "")) or None
+        params = self._parse_json_field(detail.get("api_query_params", ""))
 
         # body 自动解析：JSON 优先，否则作为 form data
         json_body = None
@@ -163,7 +173,7 @@ class ApiRunner:
             )
 
             # 状态码断言
-            expected_status = step.api_expected_status
+            expected_status = detail.get("api_expected_status", 0)
             if expected_status and response.status_code != expected_status:
                 return StepResult(
                     step=step.step, result="失败",
@@ -172,8 +182,9 @@ class ApiRunner:
                 )
 
             # 响应体断言（子串匹配）
-            if step.api_expected_body:
-                expected_body = self._interpolate(step.api_expected_body)
+            expected_body = detail.get("api_expected_body", "")
+            if expected_body:
+                expected_body = self._interpolate(expected_body)
                 if expected_body not in response.text:
                     return StepResult(
                         step=step.step, result="失败",
@@ -182,11 +193,12 @@ class ApiRunner:
                     )
 
             # 变量提取
-            if step.api_extract:
+            extract_spec = detail.get("api_extract", "")
+            if extract_spec:
                 try:
                     ct = response.headers.get("content-type", "")
                     if "json" in ct:
-                        self._extract_vars(response.json(), step.api_extract)
+                        self._extract_vars(response.json(), extract_spec)
                 except Exception as e:
                     logger.warning(f"  变量提取失败: {e}")
 
@@ -211,11 +223,12 @@ class ApiRunner:
 
     def _exec_assert_status(self, step: "Any", t0: float) -> StepResult:
         """独立的状态码断言步骤。"""
-        url = self._resolve_url(step.api_url or step.data)
-        method = (step.api_method or "GET").upper()
+        detail = self._get_api_detail(step)
+        url = self._resolve_url(detail.get("api_url") or step.data)
+        method = (detail.get("api_method") or "GET").upper()
         try:
             response = self._client.request(method, url)
-            expected = step.api_expected_status
+            expected = detail.get("api_expected_status", 0)
             if expected and response.status_code != expected:
                 return StepResult(
                     step=step.step, result="失败",
@@ -233,11 +246,12 @@ class ApiRunner:
 
     def _exec_assert_body(self, step: "Any", t0: float) -> StepResult:
         """独立的响应体断言步骤。"""
-        url = self._resolve_url(step.api_url or step.data)
-        method = (step.api_method or "GET").upper()
+        detail = self._get_api_detail(step)
+        url = self._resolve_url(detail.get("api_url") or step.data)
+        method = (detail.get("api_method") or "GET").upper()
         try:
             response = self._client.request(method, url)
-            expected = self._interpolate(step.api_expected_body)
+            expected = self._interpolate(detail.get("api_expected_body", ""))
             if expected not in response.text:
                 return StepResult(
                     step=step.step, result="失败",

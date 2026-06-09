@@ -453,6 +453,7 @@ def _execute_case_impl(case, db_path, browser_type, headed, runner_type,
                 elif runner_type == "api":
                     # ── API Runner (no browser needed) ──
                     from src.drivers.api_runner import ApiRunner
+                    from src.storage.api_step_store import ApiStepStore
 
                     api_headers = {}
                     if login_mgr and hasattr(login_mgr, "get_api_token"):
@@ -460,11 +461,15 @@ def _execute_case_impl(case, db_path, browser_type, headed, runner_type,
                         if token:
                             api_headers["Authorization"] = f"Bearer {token}"
 
+                    # 加载 API 步骤详情（扩展表）
+                    api_step_store = ApiStepStore()
+                    api_details = api_step_store.get_all(case.case_id)
+
                     runner = ApiRunner(
                         base_url=base_url,
                         default_headers=api_headers,
                     )
-                    result = runner.execute_case(case)
+                    result = runner.execute_case(case, api_details=api_details)
                     result_created = True
 
                 else:

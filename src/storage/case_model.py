@@ -31,16 +31,7 @@ class TestStep:
                                   # assert_text | assert_value | hover |
                                   # api_call | assert_status | assert_body
                                   # (empty → auto-detect from action text)
-
-    # ── API execution fields (action_type="api_call" 时使用) ──
-    api_method: str = ""           # GET/POST/PUT/DELETE/PATCH
-    api_url: str = ""              # 相对路径（基于 base_url）或完整 URL
-    api_headers: str = ""          # JSON 字符串: {"Content-Type": "application/json"}
-    api_body: str = ""             # JSON 字符串，支持 {{variable}} 模板
-    api_query_params: str = ""     # JSON 字符串: {"key": "value"}
-    api_expected_status: int = 0   # 期望 HTTP 状态码（0 = 任意 2xx）
-    api_expected_body: str = ""    # 响应体子串或 JSONPath 断言
-    api_extract: str = ""          # JSON: {"var_name": "$.data.id"} 提取变量供后续步骤
+    # API 步骤详情存储在 api_step_details 扩展表中（1:1 关联）
 
 
 @dataclass
@@ -100,15 +91,7 @@ class TestCase:
                   'primary_selector': s.primary_selector,
                   'fallback_selectors': s.fallback_selectors,
                   'element_type': s.element_type,
-                  'action_type': s.action_type,
-                  'api_method': s.api_method,
-                  'api_url': s.api_url,
-                  'api_headers': s.api_headers,
-                  'api_body': s.api_body,
-                  'api_query_params': s.api_query_params,
-                  'api_expected_status': s.api_expected_status,
-                  'api_expected_body': s.api_expected_body,
-                  'api_extract': s.api_extract}
+                  'action_type': s.action_type}
                  for s in self.test_steps],
                 ensure_ascii=False
             ),
@@ -157,14 +140,6 @@ class TestCase:
             fallback_selectors=s.get('fallback_selectors', ''),
             element_type=s.get('element_type', ''),
             action_type=s.get('action_type', ''),
-            api_method=s.get('api_method', ''),
-            api_url=s.get('api_url', ''),
-            api_headers=s.get('api_headers', ''),
-            api_body=s.get('api_body', ''),
-            api_query_params=s.get('api_query_params', ''),
-            api_expected_status=s.get('api_expected_status', 0),
-            api_expected_body=s.get('api_expected_body', ''),
-            api_extract=s.get('api_extract', ''),
         ) for i, s in enumerate(steps_data)]
 
         return cls(
