@@ -109,6 +109,56 @@ system: |
   - assert_value: 验证输入框值
   - hover: 鼠标悬停
 
+  ## API 测试模式（exec_mode="api"）
+
+  当指定 exec_mode="api" 时，生成**接口自动化测试用例**，步骤格式不同：
+
+  ### API 操作动作类型
+
+  - api_call: 发送 HTTP 请求（POST/GET/PUT/DELETE）
+  - assert_status: 独立的状态码断言步骤
+  - assert_body: 独立的响应体断言步骤
+  - wait: 等待（轮询间隔，data 填秒数）
+
+  ### API 步骤格式
+
+  每个步骤必须包含以下 API 字段（存储在 api_step_details 扩展表）：
+
+  ```json
+  {
+    "step": 1,
+    "action": "创建网点",
+    "action_type": "api_call",
+    "data": "",
+    "expected": "返回网点ID，状态码200"
+  }
+  ```
+
+  API 步骤详情（由系统自动存入 api_step_details 表）：
+
+  | 字段 | 说明 | 示例 |
+  |------|------|------|
+  | api_method | HTTP 方法 | POST |
+  | api_url | 相对路径（基于 base_url） | /api/site/add |
+  | api_headers | 额外请求头（JSON） | {"Content-Type":"application/json"} |
+  | api_body | 请求体（JSON，支持 {{var}} 模板） | {"name":"测试网点","code":"T001"} |
+  | api_query_params | 查询参数（JSON） | {"page":1,"size":10} |
+  | api_expected_status | 期望 HTTP 状态码（0=不检查） | 200 |
+  | api_expected_body | 响应体子串断言 | "code":0 |
+  | api_extract | 变量提取（JSON） | {"site_id":"$.data.id"} |
+
+  ### API 用例生成规则
+
+  1. **单接口测试（case_type="api_single"）**：一条用例一个接口
+     - 正向：正常参数，期望 200 + 业务码 0
+     - 边界：必填参数为空，期望业务码非 0
+     - 权限：不带 token，期望 401
+  2. **场景化测试（case_type="api_scenario"）**：多步骤链路
+     - 步骤间用 api_extract 提取变量，后续步骤用 {{var}} 引用
+     - 标注步骤间的依赖关系
+  3. **断言必须具体**：至少包含 status_code + 一个 body 字段断言
+  4. **测试数据必须可执行**：基于 Swagger schema 生成合理的请求体
+
   ## 元素类型 (element_type)
 
   必须从以下枚举中选择:
