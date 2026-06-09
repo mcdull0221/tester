@@ -28,8 +28,19 @@ class TestStep:
     # ── Action semantics ──
     action_type: str = ""         # click | fill | select | navigate | wait | scroll |
                                   # upload | press | check | uncheck | assert_visible |
-                                  # assert_text | assert_value | hover
+                                  # assert_text | assert_value | hover |
+                                  # api_call | assert_status | assert_body
                                   # (empty → auto-detect from action text)
+
+    # ── API execution fields (action_type="api_call" 时使用) ──
+    api_method: str = ""           # GET/POST/PUT/DELETE/PATCH
+    api_url: str = ""              # 相对路径（基于 base_url）或完整 URL
+    api_headers: str = ""          # JSON 字符串: {"Content-Type": "application/json"}
+    api_body: str = ""             # JSON 字符串，支持 {{variable}} 模板
+    api_query_params: str = ""     # JSON 字符串: {"key": "value"}
+    api_expected_status: int = 0   # 期望 HTTP 状态码（0 = 任意 2xx）
+    api_expected_body: str = ""    # 响应体子串或 JSONPath 断言
+    api_extract: str = ""          # JSON: {"var_name": "$.data.id"} 提取变量供后续步骤
 
 
 @dataclass
@@ -69,8 +80,12 @@ class TestCase:
     remark: str = ""
     scenario_type: str = ""  # positive|negative|boundary|state_transition
     target_url: str = ""  # 测试目标地址，为空时使用全局配置
-    exec_mode: str = "dom"           # dom | visual (执行驱动模式)
+    exec_mode: str = "dom"           # dom | visual | api (执行驱动模式)
     midscene_cache_id: str = ""      # 对应 Midscene 缓存文件标识
+
+    # ── API 测试字段 (exec_mode="api" 时使用) ──
+    api_base_url: str = ""           # API 基地址覆盖（如 http://192.0.2.10:8080）
+    api_auth_token: str = ""         # JWT 或 API Key
 
     def to_dict(self) -> dict:
         return {
@@ -85,7 +100,15 @@ class TestCase:
                   'primary_selector': s.primary_selector,
                   'fallback_selectors': s.fallback_selectors,
                   'element_type': s.element_type,
-                  'action_type': s.action_type}
+                  'action_type': s.action_type,
+                  'api_method': s.api_method,
+                  'api_url': s.api_url,
+                  'api_headers': s.api_headers,
+                  'api_body': s.api_body,
+                  'api_query_params': s.api_query_params,
+                  'api_expected_status': s.api_expected_status,
+                  'api_expected_body': s.api_expected_body,
+                  'api_extract': s.api_extract}
                  for s in self.test_steps],
                 ensure_ascii=False
             ),
@@ -117,6 +140,8 @@ class TestCase:
             'target_url': self.target_url,
             'exec_mode': self.exec_mode,
             'midscene_cache_id': self.midscene_cache_id,
+            'api_base_url': self.api_base_url,
+            'api_auth_token': self.api_auth_token,
         }
 
     @classmethod
@@ -132,6 +157,14 @@ class TestCase:
             fallback_selectors=s.get('fallback_selectors', ''),
             element_type=s.get('element_type', ''),
             action_type=s.get('action_type', ''),
+            api_method=s.get('api_method', ''),
+            api_url=s.get('api_url', ''),
+            api_headers=s.get('api_headers', ''),
+            api_body=s.get('api_body', ''),
+            api_query_params=s.get('api_query_params', ''),
+            api_expected_status=s.get('api_expected_status', 0),
+            api_expected_body=s.get('api_expected_body', ''),
+            api_extract=s.get('api_extract', ''),
         ) for i, s in enumerate(steps_data)]
 
         return cls(
@@ -169,6 +202,8 @@ class TestCase:
             target_url=d.get('target_url', ''),
             exec_mode=d.get('exec_mode', 'dom'),
             midscene_cache_id=d.get('midscene_cache_id', ''),
+            api_base_url=d.get('api_base_url', ''),
+            api_auth_token=d.get('api_auth_token', ''),
         )
 
 
