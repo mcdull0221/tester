@@ -376,6 +376,19 @@ class ExecutionScheduler:
                     headed=not self._headless,
                     cdp_endpoint=cdp_ep,
                 )
+            elif self._runner_type == "api":
+                # API path: pure HTTP, no browser needed
+                from src.drivers.api_runner import ApiRunner
+                api_headers = {}
+                if login_mgr and hasattr(login_mgr, "get_api_token"):
+                    token = login_mgr.get_api_token()
+                    if token:
+                        api_headers["Authorization"] = f"Bearer {token}"
+                runner = ApiRunner(
+                    base_url=self._base_url,
+                    default_headers=api_headers,
+                )
+                result = runner.execute_case(case)
             else:
                 # POKB path: use Python Playwright runner
                 runner = WebTestRunner(

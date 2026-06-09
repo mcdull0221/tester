@@ -120,14 +120,15 @@ def _render_single_execute(db_path: str):
                            help="开启可在屏幕上看到浏览器操作过程")
         runner_type = st.selectbox(
             "执行模式",
-            ["pokb", "midscene", "bridge"],
+            ["pokb", "midscene", "bridge", "api"],
             format_func=lambda x: {
                 "pokb": "⚡ 闪电模式 (POKB)",
                 "midscene": "\U0001f441️ AI 视觉模式 (Midscene)",
                 "bridge": "\U0001f310 Bridge 模式 (连接 Chrome)",
+                "api": "\U0001f4e1 API 模式 (纯接口)",
             }[x],
             key="single_runner_type",
-            help="闪电: 零LLM | AI视觉: Midscene视觉执行 | Bridge: 连接已登录Chrome",
+            help="闪电: 零LLM | AI视觉: Midscene视觉执行 | Bridge: 连接已登录Chrome | API: 纯接口自动化",
         )
 
     # Determine case_id
@@ -449,6 +450,23 @@ def _execute_case_impl(case, db_path, browser_type, headed, runner_type,
                     # Skip the normal runner path
                     result_created = True
 
+                elif runner_type == "api":
+                    # ── API Runner (no browser needed) ──
+                    from src.drivers.api_runner import ApiRunner
+
+                    api_headers = {}
+                    if login_mgr and hasattr(login_mgr, "get_api_token"):
+                        token = login_mgr.get_api_token()
+                        if token:
+                            api_headers["Authorization"] = f"Bearer {token}"
+
+                    runner = ApiRunner(
+                        base_url=base_url,
+                        default_headers=api_headers,
+                    )
+                    result = runner.execute_case(case)
+                    result_created = True
+
                 else:
                     result_created = False
 
@@ -631,14 +649,15 @@ def _render_batch_execute(db_path: str):
 
     batch_runner_type = st.selectbox(
         "执行模式",
-        ["pokb", "midscene", "bridge"],
+        ["pokb", "midscene", "bridge", "api"],
         format_func=lambda x: {
             "pokb": "⚡ 闪电模式 (POKB)",
             "midscene": "\U0001f441️ AI 视觉模式 (Midscene)",
             "bridge": "\U0001f310 Bridge 模式 (连接 Chrome)",
+            "api": "\U0001f4e1 API 模式 (纯接口)",
         }[x],
         key="batch_runner_type",
-        help="闪电: 零LLM | AI视觉: Midscene视觉执行 | Bridge: 连接已登录Chrome",
+        help="闪电: 零LLM | AI视觉: Midscene视觉执行 | Bridge: 连接已登录Chrome | API: 纯接口自动化",
     )
 
     # Filter cases by priority only (module already handled by SQL)

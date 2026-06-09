@@ -127,8 +127,8 @@ def main():
     add_headless_arg(p_exec)
     add_browser_arg(p_exec)
     p_exec.add_argument('--viewport', help='视口尺寸 (宽x高)')
-    p_exec.add_argument('--runner', choices=['pokb', 'midscene', 'auto'], default='pokb',
-                        help='执行模式: pokb(默认,零LLM) | midscene(AI视觉) | auto(智能回退)')
+    p_exec.add_argument('--runner', choices=['pokb', 'midscene', 'auto', 'api'], default='pokb',
+                        help='执行模式: pokb(默认,零LLM) | midscene(AI视觉) | auto(智能回退) | api(纯接口)')
     add_db_arg(p_exec)
     p_exec.set_defaults(func=cmd_execute)
 
@@ -262,8 +262,8 @@ def main():
     add_workers_arg(p_batch)
     add_headless_arg(p_batch, default=False)
     add_browser_arg(p_batch)
-    p_batch.add_argument('--runner', choices=['pokb', 'midscene', 'auto'], default='pokb',
-                         help='执行模式: pokb(默认,零LLM) | midscene(AI视觉) | auto(智能回退)')
+    p_batch.add_argument('--runner', choices=['pokb', 'midscene', 'auto', 'api'], default='pokb',
+                         help='执行模式: pokb(默认,零LLM) | midscene(AI视觉) | auto(智能回退) | api(纯接口)')
     add_db_arg(p_batch)
     p_batch.set_defaults(func=cmd_batch_execute)
 
