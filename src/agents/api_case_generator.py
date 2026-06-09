@@ -40,8 +40,11 @@ class ApiCaseGenerator:
     def _get_llm(self):
         """延迟初始化 LLM 客户端。"""
         if self._llm_client is None:
-            from src.agents.llm_client import get_llm_client
-            self._llm_client = get_llm_client()
+            from src.ai.llm_client import create_llm_client
+            from src.utils.config import get_llm_config
+            llm_config = get_llm_config()
+            self._llm_client = create_llm_client(provider=llm_config.get("provider", "auto"))
+            self._llm_config = llm_config
         return self._llm_client
 
     def from_swagger_context(
@@ -233,7 +236,13 @@ class ApiCaseGenerator:
             "每个用例必须包含完整的 api_details（method/url/body/断言）。"
             "严格按 JSON 格式输出。"
         )
-        return llm.chat(prompt, system=system)
+        return llm.chat(
+            system=system,
+            user=prompt,
+            model=self._llm_config.get("generation_model", "deepseek-v4-pro"),
+            temperature=self._llm_config.get("temperature", {}).get("generation", 0.3),
+            max_tokens=self._llm_config.get("max_tokens_per_call", 4096),
+        )
 
     def _parse_response(
         self, raw: str, module: str, project_name: str, api_base_url: str,
