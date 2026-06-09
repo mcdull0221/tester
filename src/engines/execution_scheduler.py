@@ -379,14 +379,17 @@ class ExecutionScheduler:
             elif self._runner_type == "api":
                 # API path: pure HTTP, no browser needed
                 from src.drivers.api_runner import ApiRunner
+                from src.storage.api_step_store import ApiStepStore
                 api_headers = {}
                 if login_mgr and hasattr(login_mgr, "get_api_token"):
                     token = login_mgr.get_api_token()
                     if token:
                         api_headers["Authorization"] = f"Bearer {token}"
+                api_step_store = ApiStepStore()
                 runner = ApiRunner(
                     base_url=self._base_url,
                     default_headers=api_headers,
+                    snapshot_store=api_step_store,
                 )
                 result = runner.execute_case(case)
             else:

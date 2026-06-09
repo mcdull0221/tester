@@ -85,6 +85,7 @@ page_map = {
     "🐛 缺陷追踪": "src.ui.pages.defects",
     "📚 知识库": "src.ui.pages.knowledge",
     "🤖 AI 生成": "src.ui.pages.generation",
+    "📡 录制审核": "src.ui.pages.recordings",
     "📈 趋势分析": "src.ui.pages.analytics",
     "⏰ 定时执行": "src.ui.pages.schedule",
     "📄 报告中心": "src.ui.pages.reports",

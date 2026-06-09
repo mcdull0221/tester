@@ -118,6 +118,8 @@ def _render_single_execute(db_path: str):
         browser = st.selectbox("浏览器", ["chromium", "firefox", "webkit", "edge"], key="single_browser")
         headed = st.toggle("显示浏览器", value=False, key="single_headed",
                            help="开启可在屏幕上看到浏览器操作过程")
+        record_api = st.toggle("📡 录制 API 请求", value=False, key="single_record_api",
+                               help="执行过程中录制所有 API 请求，可在「录制审核」页面转为接口用例")
         runner_type = st.selectbox(
             "执行模式",
             ["pokb", "midscene", "bridge", "api"],
@@ -382,7 +384,7 @@ def _execute_case_impl(case, db_path, browser_type, headed, runner_type,
 
     config = load_config()
     capture_screenshots = config.get('execution', {}).get('screenshot', {}).get('on_each_step', False)
-    capture_network = config.get('execution', {}).get('record_api', False)
+    # capture_network 由 UI checkbox 控制，config 作为默认值
 
     pokb = PageObjectKB()
     exec_store = ExecutionStore(db_path)
@@ -469,6 +471,7 @@ def _execute_case_impl(case, db_path, browser_type, headed, runner_type,
                     runner = ApiRunner(
                         base_url=base_url,
                         default_headers=api_headers,
+                        snapshot_store=api_step_store,
                     )
                     result = runner.execute_case(case, api_details=api_details)
                     result_created = True
@@ -491,7 +494,7 @@ def _execute_case_impl(case, db_path, browser_type, headed, runner_type,
                         base_url=base_url,
                         login_manager=login_mgr,
                         capture_step_screenshots=capture_screenshots,
-                        capture_network=capture_network,
+                        capture_network=record_api,
                     )
 
                     result = runner.execute_case(case, session_manager=exec_session)

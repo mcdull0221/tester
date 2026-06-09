@@ -50,6 +50,15 @@ def show():
         with tab1:
             section_header("AI 生成测试用例", "上传需求文档或输入URL，自动分析并生成测试用例")
 
+            # ── 生成模式选择 ──
+            gen_mode = st.radio(
+                "生成模式",
+                ["UI 用例", "API 用例"],
+                horizontal=True,
+                key="gen_mode",
+                help="UI 用例: 基于页面交互生成; API 用例: 基于 Swagger 文档生成接口测试",
+            )
+
             # ── Project name ──
             project_name = st.text_input(
                 "项目名称 *",
@@ -200,6 +209,57 @@ def show():
                     st.error("请输入项目名称")
                 elif not has_files and not has_urls and not has_mcp:
                     st.error("请至少选择一种输入来源并提供内容")
+
+                elif gen_mode == "API 用例":
+                    # ── API 用例生成路径 ──
+                    try:
+                        from src.storage.api_step_store import ApiStepStore
+                        from src.agents.api_case_generator import ApiCaseGenerator
+
+                        api_step_store = ApiStepStore()
+                        api_gen = ApiCaseGenerator(store, api_step_store)
+
+                        # 合并所有输入作为上下文
+                        all_context = file_text
+                        if urls:
+                            all_context += "\n\nURLs: " + ", ".join(urls)
+
+                        api_base_url = st.text_input(
+                            "API 基地址",
+                            value="http://192.0.2.10:8080",
+                            key="gen_api_base_url",
+                        )
+
+                        with st.spinner("🤖 AI 正在分析 API 文档并生成接口测试用例..."):
+                            cases = api_gen.from_swagger_context(
+                                module=project_name,
+                                swagger_context=all_context,
+                                api_base_url=api_base_url,
+                                count=3,
+                                project_name=project_name,
+                            )
+
+                        if cases:
+                            st.success(f"生成了 {len(cases)} 条 API 测试用例")
+                            # 展示生成结果
+                            for case in cases:
+                                with st.expander(f"[{case.priority}] {case.test_item}"):
+                                    st.write(f"**子功能**: {case.sub_function}")
+                                    st.write(f"**场景类型**: {case.scenario_type}")
+                                    st.write(f"**预期结果**: {case.expected_result}")
+                                    for step in case.test_steps:
+                                        st.write(f"  步骤{step.step}: {step.action} ({step.action_type})")
+
+                            if st.button("💾 确认保存", key="gen_api_save"):
+                                case_ids = api_gen.save_cases(cases)
+                                st.success(f"已保存 {len(case_ids)} 条用例")
+                        else:
+                            st.warning("AI 未生成任何用例，请检查输入内容")
+
+                    except Exception as e:
+                        st.error(f"API 用例生成失败: {e}")
+                        st.exception(e)
+
                 else:
                     # ── Pre-check: modao.cc URLs will use browser rendering ──
                     from src.agents.requirement_reviewer import RequirementReviewAgent

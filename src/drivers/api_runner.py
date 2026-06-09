@@ -32,6 +32,7 @@ class ApiRunner:
         default_headers: dict[str, str] | None = None,
         timeout: float = 30.0,
         verify_ssl: bool = False,
+        snapshot_store=None,  # ApiStepStore | None — 用于写回响应快照
     ):
         self._base_url = base_url.rstrip("/")
         self._default_headers = default_headers or {}
@@ -39,6 +40,8 @@ class ApiRunner:
         self._verify_ssl = verify_ssl
         self._session_vars: dict[str, str] = {}
         self._client: httpx.Client | None = None
+        self._snapshot_store = snapshot_store
+        self._case_id = ""
 
     def execute_case(
         self, case: TestCase, session_manager=None,
@@ -56,6 +59,7 @@ class ApiRunner:
 
         self._session_vars.clear()
         self._api_details = api_details or {}
+        self._case_id = case.case_id
 
         # 解析 base_url：用例级覆盖 > 构造器默认
         base_url = case.api_base_url or self._base_url
@@ -204,6 +208,9 @@ class ApiRunner:
                 except Exception as e:
                     logger.warning(f"  变量提取失败: {e}")
 
+            # 响应快照写入（用于契约检测）
+            self._write_snapshot(step.step - 1, response)
+
             logger.debug(f"  OK {method} {url} -> {response.status_code} ({response.elapsed.total_seconds():.2f}s)")
             return StepResult(
                 step=step.step, result="通过",
@@ -274,6 +281,39 @@ class ApiRunner:
     def _resolve_url(self, url: str) -> str:
         """URL 解析：支持模板变量替换。"""
         return self._interpolate(url)
+
+    def _write_snapshot(self, step_index: int, response) -> None:
+        """将响应快照写入 api_step_details（用于契约检测）。"""
+        if not self._snapshot_store or not self._case_id:
+            return
+        try:
+            ct = response.headers.get("content-type", "")
+            if "json" in ct:
+                # 提取响应结构（键名列表），而非完整内容
+                data = response.json()
+                schema = self._extract_schema(data)
+                snapshot = json.dumps({
+                    "status": response.status_code,
+                    "schema": schema,
+                    "sample": str(data)[:500],
+                }, ensure_ascii=False)
+                self._snapshot_store.update_snapshot(
+                    self._case_id, step_index, snapshot,
+                )
+        except Exception as e:
+            logger.debug(f"  快照写入跳过: {e}")
+
+    @staticmethod
+    def _extract_schema(data: Any, depth: int = 0) -> Any:
+        """递归提取 JSON 结构的键名/类型骨架（用于契约对比）。"""
+        if depth > 3:
+            return "..."
+        if isinstance(data, dict):
+            return {k: ApiRunner._extract_schema(v, depth + 1) for k, v in data.items()}
+        elif isinstance(data, list):
+            return [ApiRunner._extract_schema(data[0], depth + 1)] if data else []
+        else:
+            return type(data).__name__
 
     def _interpolate(self, text: str) -> str:
         """替换 {{variable}} 占位符为 session 变量值。"""
