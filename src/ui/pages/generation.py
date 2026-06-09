@@ -226,18 +226,28 @@ def show():
 
                         api_base_url = st.text_input(
                             "API 基地址",
-                            value="http://192.0.2.10:8080",
+                            value="https://api.example.com",
                             key="gen_api_base_url",
                         )
 
-                        with st.spinner("🤖 AI 正在分析 API 文档并生成接口测试用例..."):
-                            cases = api_gen.from_swagger_context(
-                                module=project_name,
-                                swagger_context=all_context,
-                                api_base_url=api_base_url,
-                                count=3,
-                                project_name=project_name,
-                            )
+                        # 截断上下文，避免 LLM 超时
+                        max_context = 8000
+                        if len(all_context) > max_context:
+                            st.info(f"📄 文档较大（{len(all_context)} 字符），已截取前 {max_context} 字符作为上下文")
+                            all_context = all_context[:max_context]
+
+                        with st.spinner("🤖 AI 正在分析 API 文档并生成接口测试用例（约 30-60 秒）..."):
+                            try:
+                                cases = api_gen.from_swagger_context(
+                                    module=project_name,
+                                    swagger_context=all_context,
+                                    api_base_url=api_base_url,
+                                    count=3,
+                                    project_name=project_name,
+                                )
+                            except Exception as llm_err:
+                                st.error(f"LLM 调用失败: {llm_err}")
+                                cases = []
 
                         if cases:
                             st.success(f"生成了 {len(cases)} 条 API 测试用例")
