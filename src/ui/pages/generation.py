@@ -211,18 +211,15 @@ def show():
                     st.error("请至少选择一种输入来源并提供内容")
 
                 elif gen_mode == "API 用例":
-                    # ── API 用例生成路径 ──
+                    # ── API 用例生成路径（按接口逐个生成） ──
                     try:
                         from src.storage.api_step_store import ApiStepStore
                         from src.agents.api_case_generator import ApiCaseGenerator
+                        from src.parsers.swagger_parser import SwaggerMarkdownParser
 
                         api_step_store = ApiStepStore()
                         api_gen = ApiCaseGenerator(store, api_step_store)
-
-                        # 合并所有输入作为上下文
-                        all_context = file_text
-                        if urls:
-                            all_context += "\n\nURLs: " + ", ".join(urls)
+                        parser = SwaggerMarkdownParser()
 
                         api_base_url = st.text_input(
                             "API 基地址",
@@ -230,41 +227,92 @@ def show():
                             key="gen_api_base_url",
                         )
 
-                        # 截断上下文，避免 LLM 超时
-                        max_context = 8000
-                        if len(all_context) > max_context:
-                            st.info(f"📄 文档较大（{len(all_context)} 字符），已截取前 {max_context} 字符作为上下文")
-                            all_context = all_context[:max_context]
-
-                        with st.spinner("🤖 AI 正在分析 API 文档并生成接口测试用例（约 30-60 秒）..."):
+                        # 解析 Swagger 文档，提取 endpoint 列表
+                        import tempfile, os
+                        endpoints = []
+                        for uf in uploaded_files if uploaded_files else []:
+                            with tempfile.NamedTemporaryFile(
+                                delete=False, suffix=uf.name.split(".")[-1],
+                                mode="wb",
+                            ) as tmp:
+                                tmp.write(uf.read())
+                                tmp_path = tmp.name
                             try:
-                                cases = api_gen.from_swagger_context(
-                                    module=project_name,
-                                    swagger_context=all_context,
-                                    api_base_url=api_base_url,
-                                    count=3,
-                                    project_name=project_name,
-                                )
-                            except Exception as llm_err:
-                                st.error(f"LLM 调用失败: {llm_err}")
-                                cases = []
+                                spec = parser.parse_endpoints(Path(tmp_path))
+                                endpoints.extend([e.to_dict() for e in spec.endpoints])
+                            except Exception as e:
+                                st.warning(f"解析 {uf.name} 失败: {e}")
+                            finally:
+                                os.unlink(tmp_path)
 
-                        if cases:
-                            st.success(f"生成了 {len(cases)} 条 API 测试用例")
-                            # 展示生成结果
-                            for case in cases:
-                                with st.expander(f"[{case.priority}] {case.test_item}"):
-                                    st.write(f"**子功能**: {case.sub_function}")
-                                    st.write(f"**场景类型**: {case.scenario_type}")
-                                    st.write(f"**预期结果**: {case.expected_result}")
-                                    for step in case.test_steps:
-                                        st.write(f"  步骤{step.step}: {step.action} ({step.action_type})")
-
-                            if st.button("💾 确认保存", key="gen_api_save"):
-                                case_ids = api_gen.save_cases(cases)
-                                st.success(f"已保存 {len(case_ids)} 条用例")
+                        if not endpoints:
+                            st.warning("未从文档中解析到接口定义，请检查上传的文件是否包含 Swagger 格式的 API 文档")
                         else:
-                            st.warning("AI 未生成任何用例，请检查输入内容")
+                            st.info(f"📋 共解析到 {len(endpoints)} 个接口，将逐个生成用例")
+
+                            # 展示接口列表供用户确认
+                            with st.expander("查看解析到的接口列表"):
+                                for ep in endpoints[:20]:
+                                    st.write(f"  `{ep['method']}` {ep['path']} — {ep.get('summary', '')[:40]}")
+                                if len(endpoints) > 20:
+                                    st.write(f"  ... 共 {len(endpoints)} 个（仅显示前 20 个）")
+
+                            # 限制生成数量（避免 LLM 调用过多）
+                            max_endpoints = st.slider(
+                                "最多生成几个接口的用例",
+                                min_value=1, max_value=min(20, len(endpoints)),
+                                value=min(5, len(endpoints)),
+                                key="gen_api_max_ep",
+                            )
+
+                            # 生成按钮
+                            if st.button("🤖 开始生成接口用例", type="primary", key="gen_api_start"):
+                                all_cases = []
+                                all_details = []
+
+                                progress = st.progress(0, text="准备生成...")
+                                for i, ep in enumerate(endpoints[:max_endpoints]):
+                                    progress.progress(
+                                        i / max_endpoints,
+                                        text=f"正在生成第 {i+1}/{max_endpoints} 个接口: {ep.get('path', '')}",
+                                    )
+                                    try:
+                                        cases, details = api_gen.from_swagger_endpoint(
+                                            module=project_name,
+                                            endpoint=ep,
+                                            base_url=api_base_url,
+                                        )
+                                        all_cases.extend(cases)
+                                        all_details.extend(details)
+                                    except Exception as e:
+                                        st.warning(f"接口 {ep.get('path', '')} 生成失败: {e}")
+
+                                progress.progress(1.0, text="生成完成！")
+
+                                if all_cases:
+                                    st.success(f"共生成 {len(all_cases)} 条接口测试用例")
+                                    # 按维度统计
+                                    dims = {}
+                                    for c in all_cases:
+                                        d = c.tags.split(",")[0] if c.tags else "未分类"
+                                        dims[d] = dims.get(d, 0) + 1
+                                    st.write("**维度分布**:", " | ".join(f"{k}: {v}" for k, v in dims.items()))
+
+                                    # 展示结果
+                                    for case in all_cases:
+                                        with st.expander(f"[{case.priority}] {case.test_item}"):
+                                            st.write(f"**类型**: {case.case_type}")
+                                            st.write(f"**模块**: {case.module_path}")
+                                            st.write(f"**预期**: {case.expected_result}")
+                                            if case.remark:
+                                                st.write(f"**备注**: {case.remark}")
+
+                                    # 保存按钮
+                                    if st.button("💾 确认保存全部用例", key="gen_api_save_all"):
+                                        case_ids = api_gen.save_cases(all_cases, all_details)
+                                        st.success(f"已保存 {len(case_ids)} 条用例")
+                                else:
+                                    st.warning("未生成任何用例")
 
                     except Exception as e:
                         st.error(f"API 用例生成失败: {e}")

@@ -316,11 +316,15 @@ class ApiRunner:
             return type(data).__name__
 
     def _interpolate(self, text: str) -> str:
-        """替换 {{variable}} 占位符为 session 变量值。"""
+        """替换变量占位符为 session 变量值。
+
+        支持两种语法：${var} 和 {{var}}
+        """
         def replacer(m: re.Match) -> str:
-            var_name = m.group(1)
+            var_name = m.group(1) or m.group(2)
             return self._session_vars.get(var_name, m.group(0))
-        return re.sub(r"\{\{(\w+)\}\}", replacer, text)
+        # 匹配 ${var} (group 1) 或 {{var}} (group 2)
+        return re.sub(r"\$\{(\w+)\}|\{\{(\w+)\}\}", replacer, text)
 
     def _parse_json_field(self, raw: str) -> dict | None:
         """解析 JSON 字段（支持模板变量替换后解析）。"""
