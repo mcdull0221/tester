@@ -108,7 +108,7 @@ class ApiRunner:
             logger.exception(f"  [API] 执行异常: {e}")
             return ExecutionResult(
                 case_id=case.case_id, result="错误",
-                fail_reason=str(e),
+                fail_reason=f"[系统] {e}",
                 duration_ms=int((time.time() - t_start) * 1000),
                 runner_used="api",
             )
@@ -175,9 +175,11 @@ class ApiRunner:
             # 状态码断言
             expected_status = detail.get("api_expected_status", 0)
             if expected_status and response.status_code != expected_status:
+                # 诊断分级：401/403 → 鉴权问题，其他 → 契约变更
+                diag = "[鉴权]" if response.status_code in (401, 403) else "[契约]"
                 return StepResult(
                     step=step.step, result="失败",
-                    error=f"状态码不匹配: 期望{expected_status}, 实际{response.status_code}",
+                    error=f"{diag} 状态码不匹配: 期望{expected_status}, 实际{response.status_code}",
                     duration_ms=int((time.time() - t0) * 1000),
                 )
 
@@ -188,7 +190,7 @@ class ApiRunner:
                 if expected_body not in response.text:
                     return StepResult(
                         step=step.step, result="失败",
-                        error=f"响应体断言失败: 未找到 '{expected_body[:80]}'",
+                        error=f"[数据] 响应体断言失败: 未找到 '{expected_body[:80]}'",
                         duration_ms=int((time.time() - t0) * 1000),
                     )
 
@@ -211,13 +213,13 @@ class ApiRunner:
         except httpx.TimeoutException:
             return StepResult(
                 step=step.step, result="失败",
-                error=f"请求超时 ({self._timeout}s)",
+                error=f"[连通性] 请求超时 ({self._timeout}s)",
                 duration_ms=int((time.time() - t0) * 1000),
             )
         except httpx.RequestError as e:
             return StepResult(
                 step=step.step, result="失败",
-                error=f"请求错误: {type(e).__name__}: {e}",
+                error=f"[连通性] 请求错误: {type(e).__name__}: {e}",
                 duration_ms=int((time.time() - t0) * 1000),
             )
 
