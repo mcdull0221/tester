@@ -34,7 +34,8 @@ class WebTestRunner:
                  base_url: str = "http://localhost:8080/",
                  browser_type: str = "chromium",
                  login_manager = None,
-                 capture_step_screenshots: bool = False):
+                 capture_step_screenshots: bool = False,
+                 capture_network: bool = False):
         self.pokb = pokb
         self.headless = headless
         self.viewport = {'width': viewport_width, 'height': viewport_height}
@@ -44,6 +45,7 @@ class WebTestRunner:
         self.browser_type = browser_type  # chromium | firefox | webkit | edge
         self.login_manager = login_manager  # LoginManager | None
         self._capture_steps = capture_step_screenshots
+        self._capture_network = capture_network
 
         # Self-healing engine (lazy init)
         self._healer = None
@@ -168,6 +170,12 @@ class WebTestRunner:
             page.on("console", lambda msg: _log_console(msg, "[WebDriver:BROWSER]"))
             page.on("pageerror", lambda err: logger.error(f"[WebDriver:BROWSER] {err}"))
 
+            # ── Start network recording (if enabled) ──
+            from src.drivers.network_recorder import NetworkRecorder
+            recorder = NetworkRecorder() if self._capture_network else None
+            if recorder:
+                recorder.start(page)
+
             # Step 1-N: Execute steps
             step_results = []
             first_step = case.test_steps[0] if case.test_steps else None
@@ -177,6 +185,9 @@ class WebTestRunner:
             for step in case.test_steps:
                 if step.step == 1 and self._is_navigate_step(step):
                     continue
+                # Update recorder step index
+                if recorder:
+                    recorder.set_current_step(step.step)
                 sr, hc = self._execute_step(page, step, case.case_id)
                 step_results.append(sr)
                 heal_events += hc
@@ -197,6 +208,12 @@ class WebTestRunner:
                     ))
 
             final_passed = all(sr.result == '通过' for sr in step_results)
+
+            # Stop network recording and collect results
+            captured_apis = []
+            if recorder:
+                captured_apis = [c.to_dict() for c in recorder.stop()]
+
             result = ExecutionResult(
                 case_id=case.case_id,
                 result='通过' if final_passed else '失败',
@@ -206,6 +223,7 @@ class WebTestRunner:
                 self_heal_events=heal_events,
                 actual_result=("与预期一致，全部步骤通过" if final_passed else
                                f"失败: {self._collect_fail_reasons(step_results)[:200]}"),
+                captured_api_calls=captured_apis,
             )
 
             case.actual_result = "与预期一致，全部步骤通过" if final_passed else (
@@ -219,12 +237,20 @@ class WebTestRunner:
 
         except Exception as e:
             logger.exception(f"  ✗ 执行异常: {e}")
+            # Stop recorder on exception
+            captured_apis = []
+            if recorder:
+                try:
+                    captured_apis = [c.to_dict() for c in recorder.stop()]
+                except Exception:
+                    pass
             return ExecutionResult(
                 case_id=case.case_id,
                 result='错误',
                 fail_reason=str(e),
                 duration_ms=int((time.time() - t_start) * 1000),
                 actual_result=f"执行异常: {str(e)[:200]}",
+                captured_api_calls=captured_apis,
             )
         finally:
             if page is not None:

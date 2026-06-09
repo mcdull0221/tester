@@ -382,6 +382,7 @@ def _execute_case_impl(case, db_path, browser_type, headed, runner_type,
 
     config = load_config()
     capture_screenshots = config.get('execution', {}).get('screenshot', {}).get('on_each_step', False)
+    capture_network = config.get('execution', {}).get('record_api', False)
 
     pokb = PageObjectKB()
     exec_store = ExecutionStore(db_path)
@@ -490,6 +491,7 @@ def _execute_case_impl(case, db_path, browser_type, headed, runner_type,
                         base_url=base_url,
                         login_manager=login_mgr,
                         capture_step_screenshots=capture_screenshots,
+                        capture_network=capture_network,
                     )
 
                     result = runner.execute_case(case, session_manager=exec_session)

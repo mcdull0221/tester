@@ -202,6 +202,7 @@ class ExecutionResult:
     fail_screenshot: str = ""
     duration_ms: int = 0
     self_heal_events: int = 0  # How many times self-healing was triggered
-    runner_used: str = ""      # Which runner was used: "pokb" | "midscene"
+    runner_used: str = ""      # Which runner was used: "pokb" | "midscene" | "api"
     actual_result: str = ""    # 实际测试结果文本（回填到 TestCase.actual_result）
     midscene_stats: dict | None = None  # Midscene 执行统计（AI 调用次数、缓存命中等）
+    captured_api_calls: list = field(default_factory=list)  # 录制到的 API 请求/响应
