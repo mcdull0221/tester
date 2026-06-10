@@ -174,8 +174,17 @@ class SwaggerMarkdownParser(BaseParser):
         try:
             with open(file_path, "r", encoding="utf-8") as f:
                 head = f.read(2000)
-            return bool(re.search(r"\*\*接口地址\*\*.*`/", head) or
-                        re.search(r"METHOD\s+\w+\s+/", head))
+            # 原始 Swagger 导出格式
+            if re.search(r"\*\*接口地址\*\*.*`/", head):
+                return True
+            # 预处理格式
+            if re.search(r"METHOD\s+\w+\s+/", head):
+                return True
+            # widdershins 格式：## GET/POST 接口名 + METHOD /path
+            if re.search(r"^##\s+(GET|POST|PUT|DELETE|PATCH)\s+", head, re.MULTILINE):
+                if re.search(r"^(?:GET|POST|PUT|DELETE|PATCH)\s+/\S+", head, re.MULTILINE):
+                    return True
+            return False
         except Exception:
             return False
 
@@ -214,10 +223,22 @@ class SwaggerMarkdownParser(BaseParser):
             text = f.read()
 
         host = self._extract(text, _RE_HOST, "http://localhost")
+
+        # 从 Base URLs 中提取 host
+        if host == "http://localhost":
+            base_url_match = re.search(r"Base URLs?:\s*\n\s*\*\s*<a[^>]*href=\"([^\"]+)\"", text)
+            if base_url_match:
+                host = base_url_match.group(1).rstrip("/")
+
         version = self._extract(text, _RE_VERSION, "")
         title = file_path.stem
 
+        # 尝试多种格式
         endpoints = self._parse_original_format(text, host)
+        if not endpoints:
+            endpoints = self._parse_widdershins_format(text, host)
+            if endpoints:
+                logger.info(f"[swagger] 使用 widdershins 格式解析到 {len(endpoints)} 个端点")
         if not endpoints:
             endpoints = self._parse_preprocessed_format(text, host)
             if endpoints:
@@ -228,6 +249,135 @@ class SwaggerMarkdownParser(BaseParser):
             title=title, host=host, version=version,
             endpoints=endpoints, source_file=str(file_path),
         )
+
+    # ── 格式 2.5：widdershins 生成的 Swagger Markdown ──
+
+    def _parse_widdershins_format(self, text: str, host: str) -> list[ApiEndpoint]:
+        """解析 widdershins 生成的 API 文档格式。
+
+        格式特征：
+        - ## POST 接口名称
+        - POST /path/to/endpoint
+        - ### 请求参数
+        - ### 返回结果
+        """
+        endpoints: list[ApiEndpoint] = []
+        current_group = ""
+
+        # 按一级标题分割
+        sections = re.split(r"(?=^#\s+)", text, flags=re.MULTILINE)
+
+        for section in sections:
+            # 提取模块组名
+            group_match = re.match(r"^#\s+(.+)$", section, re.MULTILINE)
+            if group_match:
+                current_group = group_match.group(1).strip()
+
+            # 按二级标题分割端点
+            ep_sections = re.split(r"(?=^##\s+)", section, flags=re.MULTILINE)
+
+            for ep_text in ep_sections:
+                ep_match = re.match(r"^##\s+(GET|POST|PUT|DELETE|PATCH)\s+(.+)$", ep_text, re.MULTILINE)
+                if not ep_match:
+                    continue
+
+                method = ep_match.group(1)
+                summary = ep_match.group(2).strip()
+
+                # 提取接口路径（下一行通常是 `METHOD /path`）
+                path_match = re.search(r"^(?:GET|POST|PUT|DELETE|PATCH)\s+(/\S+)", ep_text, re.MULTILINE)
+                if not path_match:
+                    continue
+
+                path = path_match.group(1)
+
+                # 提取请求体示例
+                request_example = ""
+                example_match = re.search(r"> Body 请求参数\s*\n\s*```(?:json)?\s*\n(.*?)\n```", ep_text, re.DOTALL)
+                if example_match:
+                    request_example = example_match.group(1).strip()
+
+                # 提取响应示例
+                response_example = ""
+                response_match = re.search(r"> \d+ Response\s*\n\s*```(?:json)?\s*\n(.*?)\n```", ep_text, re.DOTALL)
+                if response_match:
+                    response_example = response_match.group(1).strip()
+
+                # 提取请求参数表
+                request_params = self._parse_widdershins_request_params(ep_text)
+
+                # 提取响应参数表
+                response_params = self._parse_widdershins_response_params(ep_text)
+
+                endpoints.append(ApiEndpoint(
+                    method=method,
+                    path=path,
+                    summary=summary,
+                    group=current_group,
+                    request_params=request_params,
+                    request_body_example=request_example,
+                    response_example=response_example,
+                    response_params=response_params,
+                    host=host,
+                ))
+
+        return endpoints
+
+    def _parse_widdershins_request_params(self, text: str) -> list[ApiParam]:
+        """解析 widdershins 格式的请求参数表。"""
+        params: list[ApiParam] = []
+
+        # 查找 ### 请求参数 之后的表格
+        params_section = re.search(r"### 请求参数\s*\n(.*?)(?=\n###|\Z)", text, re.DOTALL)
+        if not params_section:
+            return params
+
+        table_text = params_section.group(1)
+
+        # 匹配表格行（跳过表头和分隔符）
+        for line in table_text.split("\n"):
+            line = line.strip()
+            if not line.startswith("|") or "名称" in line or "---" in line:
+                continue
+
+            cols = [c.strip() for c in line.split("|")[1:-1]]
+            if len(cols) >= 5:
+                params.append(ApiParam(
+                    name=cols[0],
+                    location=cols[1] if len(cols) > 1 else "",
+                    data_type=cols[2] if len(cols) > 2 else "",
+                    required=cols[3].strip().lower() in ("是", "true", "yes"),
+                    description=cols[4] if len(cols) > 4 else "",
+                ))
+
+        return params
+
+    def _parse_widdershins_response_params(self, text: str) -> list[ApiParam]:
+        """解析 widdershins 格式的响应参数表。"""
+        params: list[ApiParam] = []
+
+        # 查找 ### 返回结果 之后的表格
+        params_section = re.search(r"### 返回结果\s*\n(.*?)(?=\n###|\Z)", text, re.DOTALL)
+        if not params_section:
+            return params
+
+        table_text = params_section.group(1)
+
+        # 匹配表格行
+        for line in table_text.split("\n"):
+            line = line.strip()
+            if not line.startswith("|") or "状态码" in line or "---" in line:
+                continue
+
+            cols = [c.strip() for c in line.split("|")[1:-1]]
+            if len(cols) >= 2:
+                params.append(ApiParam(
+                    name=cols[0] if cols[0] else "status",
+                    description=cols[1] if len(cols) > 1 else "",
+                    data_type="object",
+                ))
+
+        return params
 
     # ── 格式 1：原始 Swagger 导出 ──
 

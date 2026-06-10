@@ -3,20 +3,20 @@
 支持两种生成模式：
 - 单接口测试（Prompt A）：4 维度覆盖（正常参数/边界值/类型校验/必填项校验）
 - 场景化测试（Prompt B）：从功能测试录制的 API 序列转化
+
+输出格式：ApiCase 对象，对应接口测试用例模板。
 """
 from __future__ import annotations
 
 import json
 import re
 from pathlib import Path
-from typing import Any
 
 import yaml
 from loguru import logger
 
-from src.storage.case_model import TestCase, TestStep
-from src.storage.case_store import CaseStore
-from src.storage.api_step_store import ApiStepStore
+from src.storage.api_case_model import ApiCase
+from src.storage.api_case_store import ApiCaseStore
 
 # 提示词模板缓存
 _PROMPTS: dict | None = None
@@ -36,26 +36,22 @@ class ApiCaseGenerator:
     """API 测试用例生成器。
 
     Usage:
-        gen = ApiCaseGenerator(case_store, api_step_store)
+        store = ApiCaseStore()
+        gen = ApiCaseGenerator(store)
 
         # 单接口模式：从 Swagger 文档生成
-        cases, details = gen.from_swagger_endpoint(
+        cases = gen.from_swagger_endpoint(
             module="网点管理",
             endpoint={"method": "POST", "path": "/api/site/add", ...},
             base_url="https://api.example.com/star_tian_xuan",
         )
 
-        # 场景化模式：从录制生成
-        cases, details = gen.from_recorded_apis(
-            module="网点管理",
-            recorded_apis=[...],
-            base_url="https://api.example.com/star_tian_xuan",
-        )
+        # 保存
+        gen.save_cases(cases, project_name="示例平台")
     """
 
-    def __init__(self, case_store: CaseStore, api_step_store: ApiStepStore):
-        self._case_store = case_store
-        self._api_step_store = api_step_store
+    def __init__(self, api_case_store: ApiCaseStore):
+        self._store = api_case_store
         self._llm_client = None
         self._llm_config = {}
 
@@ -88,16 +84,18 @@ class ApiCaseGenerator:
         module: str,
         endpoint: dict,
         base_url: str = "",
-    ) -> tuple[list[TestCase], list[dict]]:
+        project_name: str = "",
+    ) -> list[ApiCase]:
         """从单个 Swagger endpoint 生成测试用例。
 
         Args:
             module: 模块名
             endpoint: SwaggerParser 解析出的 ApiEndpoint.to_dict()
             base_url: API 基地址
+            project_name: 项目名称
 
         Returns:
-            (cases, api_details) 元组
+            ApiCase 列表
         """
         prompts = _load_prompts()
         sys_prompt = prompts["single_endpoint"]["system"]
@@ -139,12 +137,12 @@ class ApiCaseGenerator:
         raw = self._call_llm(sys_prompt, user_prompt)
 
         # 解析
-        cases, details = self._parse_and_build(
-            raw, module, base_url, method, path,
+        cases = self._parse_and_build(
+            raw, module, base_url, method, path, project_name,
         )
 
         logger.info(f"[ApiGen] {method} {path} → {len(cases)} 条用例")
-        return cases, details
+        return cases
 
     # ── 场景化生成（从录制数据） ──
 
@@ -154,7 +152,8 @@ class ApiCaseGenerator:
         recorded_apis: list[dict],
         base_url: str = "",
         ui_case_name: str = "",
-    ) -> tuple[list[TestCase], list[dict]]:
+        project_name: str = "",
+    ) -> list[ApiCase]:
         """从录制的 API 序列生成场景化用例。"""
         prompts = _load_prompts()
         sys_prompt = prompts["scenario"]["system"]
@@ -180,12 +179,12 @@ class ApiCaseGenerator:
         logger.info(f"[ApiGen] 生成场景用例: {len(recorded_apis)} 条录制请求")
         raw = self._call_llm(sys_prompt, user_prompt)
 
-        cases, details = self._parse_and_build(
-            raw, module, base_url, "", "",
+        cases = self._parse_and_build(
+            raw, module, base_url, "", "", project_name,
         )
 
         logger.info(f"[ApiGen] 场景用例 → {len(cases)} 条用例")
-        return cases, details
+        return cases
 
     # ── 解析 LLM 输出 ──
 
@@ -196,8 +195,9 @@ class ApiCaseGenerator:
         base_url: str,
         method: str,
         path: str,
-    ) -> tuple[list[TestCase], list[dict]]:
-        """解析 LLM 输出为 TestCase + api_details 列表。"""
+        project_name: str = "",
+    ) -> list[ApiCase]:
+        """解析 LLM 输出为 ApiCase 列表。"""
         # 提取 JSON
         json_str = raw
         if "```json" in raw:
@@ -210,7 +210,7 @@ class ApiCaseGenerator:
         except json.JSONDecodeError as e:
             logger.error(f"[ApiGen] JSON 解析失败: {e}")
             logger.debug(f"[ApiGen] 原始输出: {raw[:500]}")
-            return [], []
+            return []
 
         # 支持两种格式：纯数组 或 {cases: [...]}
         if isinstance(data, list):
@@ -219,90 +219,76 @@ class ApiCaseGenerator:
             items = data.get("cases", [])
 
         cases = []
-        details = []
+        # 用例编号计数器（按模块+接口生成编号）
+        case_counter = 1
 
-        for i, item in enumerate(items):
-            # 构建 TestCase
+        for item in items:
+            # 从 LLM 输出提取字段
             test_item = item.get("test_item", f"{method} {path}")
-            case_type = item.get("case_type", "接口测试")
             test_dimension = item.get("test_dimension", "")
-            scenario_name = item.get("scenario_name", "")
+            api_method = item.get("api_method", method or "GET")
+            api_url = item.get("api_url", path or "")
+            api_query_params = item.get("api_query_params", "{}")
+            api_body = item.get("api_body", "{}")
+            api_expected_status = item.get("api_expected_status", 200)
+            expected_result = item.get("expected_result", "")
+            remark = item.get("remark", "")
+            api_extract = item.get("api_extract", "")
 
-            # 用例名构建
-            if scenario_name:
-                sub_function = scenario_name
-            else:
-                sub_function = f"{module}/{path}"
+            # 生成用例编号
+            module_short = module.replace("/", "_")[:10]
+            case_no = f"{module_short}_{api_url.split('/')[-1]}_{case_counter:03d}"
 
-            # 标签
-            tags_parts = []
-            if test_dimension:
-                tags_parts.append(test_dimension)
-            if scenario_name:
-                tags_parts.append("场景化")
+            # 备注：合并 test_dimension 和 remark
+            full_remark = f"[{test_dimension}] {remark}" if test_dimension else remark
 
-            step = TestStep(
-                step=1,
-                action=test_item,
-                action_type="api_call",
-            )
-
-            case = TestCase(
-                sub_function=sub_function,
-                test_item=test_item,
-                priority="P0" if "正常" in test_dimension or "正向" in test_item else "P1",
-                preconditions="1. 已获取 API 认证 token",
-                test_steps=[step],
-                expected_result=item.get("expected_result", ""),
-                module_path=f"{module}" if not scenario_name else f"{module}/{scenario_name}",
-                case_type=case_type,
-                scenario_type="positive" if "正常" in test_dimension else "negative" if "必填" in test_dimension or "类型" in test_dimension else "boundary",
-                exec_mode="api",
-                api_base_url=base_url,
-                tags=",".join(tags_parts),
-                source_type="AI生成(API)",
-                remark=item.get("remark", ""),
+            # 构建 ApiCase
+            case = ApiCase(
+                module=module,
+                case_no=case_no,
+                api_url=api_url,
+                method=api_method.upper(),
+                url_params=api_query_params,
+                form_params="{}",  # LLM 暂不区分表单参数，统一放 json_params
+                json_params=api_body,
+                expected_status=int(api_expected_status) if api_expected_status else 200,
+                expected_body=expected_result,
+                remark=full_remark,
+                extract_params=api_extract,
+                required_params="",
+                base_url=base_url,
+                source_type="AI生成",
+                project_name=project_name,
             )
             cases.append(case)
+            case_counter += 1
 
-            # 构建 api_step_details
-            api_detail = {
-                "step_index": 0,  # 单步骤用例，step_index = 0
-                "api_method": item.get("api_method", method or "GET"),
-                "api_url": item.get("api_url", path or ""),
-                "api_query_params": item.get("api_query_params", "{}"),
-                "api_body": item.get("api_body", "{}"),
-                "api_expected_status": item.get("api_expected_status", 200),
-                "api_expected_body": self._extract_expected_body(
-                    item.get("expected_result", "")
-                ),
-                "api_extract": item.get("api_extract", ""),
-            }
-            details.append(api_detail)
-
-        return cases, details
+        return cases
 
     # ── 保存 ──
 
     def save_cases(
         self,
-        cases: list[TestCase],
-        details_list: list[list[dict]],
+        cases: list[ApiCase],
+        project_name: str = "",
     ) -> list[str]:
-        """保存用例和 API 步骤详情到数据库。
+        """保存接口用例到数据库。
 
         Args:
-            cases: 用例列表
-            details_list: 每个用例对应的 api_details 列表
+            cases: ApiCase 列表
+            project_name: 项目名称（如果 case 中未设置）
+
+        Returns:
+            保存的用例 ID 列表
         """
-        case_ids = []
-        for i, case in enumerate(cases):
-            case_id = self._case_store.insert(case)
-            details = details_list[i] if i < len(details_list) else []
-            if details:
-                self._api_step_store.upsert_many(case_id, details)
-            case_ids.append(case_id)
-        return case_ids
+        # 确保 project_name 一致
+        for case in cases:
+            if project_name and not case.project_name:
+                case.project_name = project_name
+
+        ids = self._store.insert_batch(cases)
+        logger.info(f"[ApiGen] 保存 {len(ids)} 条接口用例")
+        return ids
 
     # ── 格式化辅助 ──
 
@@ -352,19 +338,3 @@ class ApiCaseGenerator:
             clean_name = name.replace("&emsp;&emsp;", "")
             lines.append(f"| {clean_name} | {desc} | {dtype} |")
         return "\n".join(lines)
-
-    @staticmethod
-    def _extract_expected_body(expected_result: str) -> str:
-        """从 expected_result 文本中提取可做子串断言的关键词。
-
-        例: "返回 code=0，data.id 存在" → '"code":0'
-        """
-        # 尝试提取 code=XXX
-        m = re.search(r'code[=:：]\s*(\d+)', expected_result)
-        if m:
-            return f'"code":{m.group(1)}'
-        # 尝试提取 "返回 XXX"
-        m = re.search(r'返回\s*(.{5,30})', expected_result)
-        if m:
-            return m.group(1).strip().rstrip("。，,.")
-        return ""

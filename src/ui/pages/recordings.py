@@ -3,8 +3,6 @@ import json
 import streamlit as st
 
 from src.storage.execution_store import ExecutionStore
-from src.storage.case_store import CaseStore
-from src.storage.api_step_store import ApiStepStore
 from src.drivers.network_recorder import filter_api_calls
 
 
@@ -126,35 +124,35 @@ def show():
 
         with st.spinner("AI 正在分析录制数据并生成用例..."):
             try:
+                from src.storage.api_case_store import ApiCaseStore
                 from src.agents.api_case_generator import ApiCaseGenerator
-                case_store = CaseStore()
-                api_step_store = ApiStepStore()
-                gen = ApiCaseGenerator(case_store, api_step_store)
+
+                api_case_store = ApiCaseStore()
+                gen = ApiCaseGenerator(api_case_store)
 
                 cases = gen.from_recorded_apis(
                     module=module_name,
                     recorded_apis=selected_records,
-                    api_base_url=api_base_url,
+                    base_url=api_base_url,
+                    project_name=module_name,
                 )
 
                 if cases:
                     # 展示生成的用例
                     st.success(f"生成了 {len(cases)} 条 API 用例")
                     for case in cases:
-                        with st.expander(f"[{case.priority}] {case.test_item}"):
-                            st.write(f"**子功能**: {case.sub_function}")
-                            st.write(f"**场景类型**: {case.scenario_type}")
-                            st.write(f"**预期结果**: {case.expected_result}")
-                            for step in case.test_steps:
-                                st.write(f"  步骤{step.step}: {step.action} ({step.action_type})")
+                        with st.expander(f"[{case.method}] {case.api_url}"):
+                            st.write(f"**用例编号**: {case.case_no}")
+                            st.write(f"**模块**: {case.module}")
+                            st.write(f"**预期状态码**: {case.expected_status}")
+                            st.write(f"**预期返回**: {case.expected_body[:100]}..." if len(case.expected_body) > 100 else f"**预期返回**: {case.expected_body}")
+                            if case.remark:
+                                st.write(f"**备注**: {case.remark}")
 
                     # 保存按钮
                     if st.button("💾 确认保存", key="rec_save"):
-                        case_store = CaseStore()
-                        api_step_store = ApiStepStore()
-                        gen = ApiCaseGenerator(case_store, api_step_store)
-                        case_ids = gen.save_cases(cases)
-                        st.success(f"已保存 {len(case_ids)} 条用例: {', '.join(case_ids)}")
+                        case_ids = gen.save_cases(cases, project_name=module_name)
+                        st.success(f"已保存 {len(case_ids)} 条接口用例到数据库")
                 else:
                     st.warning("AI 未生成任何用例，请检查录制数据")
 

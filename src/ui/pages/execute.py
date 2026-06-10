@@ -43,12 +43,14 @@ def show():
     args = argparse.Namespace(db=None)
     db_path = resolve_db_path(args, config)
 
-    tab_single, tab_batch = st.tabs(["单用例执行", "批量执行"])
+    tab_single, tab_batch, tab_api = st.tabs(["单用例执行", "批量执行", "API 接口执行"])
 
     with tab_single:
         _render_single_execute(db_path)
     with tab_batch:
         _render_batch_execute(db_path)
+    with tab_api:
+        _render_api_execute(db_path)
 
 
 # ── Tab 1: Single Case Execution ──────────────────────────────
@@ -776,3 +778,145 @@ def _run_batch_execution(cases, db_path: str, browser_type: str, headed: bool, m
             scheduler.close()
         except Exception:
             pass
+
+
+# ── Tab 3: API 接口执行 ─────────────────────────────────────
+
+def _render_api_execute(db_path: str):
+    """API 接口用例执行 — 纯 HTTP 请求，无需浏览器。"""
+    from src.storage.api_case_store import ApiCaseStore
+
+    api_store = ApiCaseStore(db_path)
+
+    # 加载用例列表
+    cases = api_store.list_all(limit=500)
+    if not cases:
+        st.info("暂无接口用例，请通过「AI 生成」页面创建")
+        return
+
+    case_options = {f"[{c.method}] {c.case_no}: {c.api_url}": c for c in cases}
+
+    col1, col2 = st.columns([3, 1])
+    with col1:
+        selected_label = st.selectbox(
+            "选择接口用例",
+            [""] + list(case_options.keys()),
+            key="api_exec_select",
+        )
+    with col2:
+        st.metric("可用接口用例", len(cases))
+
+    if not selected_label:
+        return
+
+    api_case = case_options[selected_label]
+
+    # 显示用例详情
+    st.subheader("📋 用例详情")
+    col_a, col_b, col_c = st.columns(3)
+    with col_a:
+        st.write(f"**用例编号**: {api_case.case_no}")
+        st.write(f"**模块**: {api_case.module}")
+        st.write(f"**请求方式**: {api_case.method}")
+    with col_b:
+        st.write(f"**接口URL**: `{api_case.full_url}`")
+        st.write(f"**预期状态码**: {api_case.expected_status}")
+        st.write(f"**预期返回**: {api_case.expected_body[:80]}..." if len(api_case.expected_body) > 80 else f"**预期返回**: {api_case.expected_body}")
+    with col_c:
+        if api_case.json_params and api_case.json_params != "{}":
+            st.write(f"**JSON 参数**: `{api_case.json_params[:80]}`")
+        if api_case.url_params and api_case.url_params != "{}":
+            st.write(f"**URL 参数**: `{api_case.url_params}`")
+
+    # 执行配置
+    st.divider()
+    st.subheader("⚙️ 执行配置")
+
+    col_base, col_timeout = st.columns(2)
+    with col_base:
+        base_url = st.text_input(
+            "API 基地址",
+            value=api_case.base_url or "",
+            placeholder="如: https://api.example.com",
+            key="api_exec_base_url",
+        )
+    with col_timeout:
+        timeout = st.number_input("超时 (秒)", value=30, min_value=5, max_value=120, key="api_exec_timeout")
+
+    if st.button("▶️ 执行接口用例", type="primary", key="api_exec_btn"):
+        # 构建完整 URL
+        url = api_case.full_url if api_case.api_url.startswith("http") else base_url.rstrip("/") + "/" + api_case.api_url.lstrip("/")
+
+        # 解析参数
+        try:
+            json_body = json.loads(api_case.json_params) if api_case.json_params and api_case.json_params != "{}" else None
+        except json.JSONDecodeError:
+            json_body = api_case.json_params
+
+        try:
+            url_params = json.loads(api_case.url_params) if api_case.url_params and api_case.url_params != "{}" else None
+        except json.JSONDecodeError:
+            url_params = None
+
+        # 发送请求
+        import httpx
+        import time
+
+        t_start = time.time()
+
+        try:
+            with httpx.Client(timeout=float(timeout), verify=False, follow_redirects=True) as client:
+                if api_case.method == "GET":
+                    resp = client.get(url, params=url_params)
+                elif api_case.method == "POST":
+                    resp = client.post(url, json=json_body, params=url_params)
+                elif api_case.method == "PUT":
+                    resp = client.put(url, json=json_body, params=url_params)
+                elif api_case.method == "DELETE":
+                    resp = client.delete(url, params=url_params)
+                elif api_case.method == "PATCH":
+                    resp = client.patch(url, json=json_body, params=url_params)
+                else:
+                    resp = client.request(api_case.method, url, json=json_body, params=url_params)
+
+                duration_ms = int((time.time() - t_start) * 1000)
+
+                # 断言
+                status_ok = resp.status_code == api_case.expected_status
+                body_ok = True
+                body_fail_reason = ""
+                if api_case.expected_body:
+                    body_ok = api_case.expected_body in resp.text
+                    if not body_ok:
+                        body_fail_reason = f"响应体中未找到: '{api_case.expected_body[:80]}'"
+
+                passed = status_ok and body_ok
+
+                # 显示结果
+                if passed:
+                    st.success(f"✅ 测试通过 — {resp.status_code} ({duration_ms}ms)")
+                else:
+                    reasons = []
+                    if not status_ok:
+                        reasons.append(f"状态码不匹配: 期望 {api_case.expected_status}, 实际 {resp.status_code}")
+                    if not body_ok:
+                        reasons.append(body_fail_reason)
+                    st.error(f"❌ 测试失败 — {'; '.join(reasons)} ({duration_ms}ms)")
+
+                # 响应详情
+                with st.expander("📊 响应详情"):
+                    st.write(f"**状态码**: {resp.status_code}")
+                    st.write(f"**耗时**: {duration_ms}ms")
+                    st.write(f"**Content-Type**: {resp.headers.get('content-type', 'N/A')}")
+                    try:
+                        resp_json = resp.json()
+                        st.json(resp_json)
+                    except Exception:
+                        st.text(resp.text[:2000])
+
+        except httpx.ConnectError:
+            st.error(f"❌ 连接失败: 无法连接到 {url}")
+        except httpx.TimeoutException:
+            st.error(f"❌ 请求超时 ({timeout}s): {url}")
+        except Exception as e:
+            st.error(f"❌ 执行异常: {e}")

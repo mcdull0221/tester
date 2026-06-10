@@ -696,6 +696,18 @@ def show():
     args = argparse.Namespace(db=None)
     db_path = resolve_db_path(args, config)
 
+    # 用例类型 Tab
+    tab_func, tab_api = st.tabs(["功能测试用例", "API 接口用例"])
+
+    with tab_func:
+        _render_functional_cases(db_path)
+
+    with tab_api:
+        _render_api_cases(db_path)
+
+
+def _render_functional_cases(db_path: str):
+    """渲染功能测试用例页面（原有逻辑）。"""
     from src.storage.case_store import CaseStore
     store = CaseStore(db_path)
 
@@ -791,3 +803,114 @@ def show():
 
     finally:
         store.close()
+
+
+# ── API 接口用例 Tab ────────────────────────────────────────────
+
+def _render_api_cases(db_path: str):
+    """渲染 API 接口用例页面。"""
+    from src.storage.api_case_store import ApiCaseStore
+
+    api_store = ApiCaseStore(db_path)
+
+    st.subheader("🔌 API 接口用例")
+
+    # 统计
+    total = api_store.count()
+    st.metric("接口用例总数", total)
+
+    # 筛选
+    col1, col2 = st.columns(2)
+    with col1:
+        search_text = st.text_input("🔍 搜索", placeholder="URL / 模块 / 用例编号...", key="api_search")
+    with col2:
+        method_filter = st.selectbox("请求方式", ["全部", "GET", "POST", "PUT", "DELETE", "PATCH"], key="api_method_filter")
+
+    # 加载
+    cases = api_store.list_all(limit=500)
+
+    # 过滤
+    if method_filter != "全部":
+        cases = [c for c in cases if c.method == method_filter]
+    if search_text:
+        q = search_text.lower()
+        cases = [c for c in cases if (
+            q in c.api_url.lower()
+            or q in c.module.lower()
+            or q in c.case_no.lower()
+            or q in c.expected_body.lower()
+        )]
+
+    section_header(f"共 {len(cases)} 条接口用例")
+
+    if not cases:
+        st.info("暂无接口用例，请通过「AI 生成」页面创建")
+        return
+
+    # 表格展示
+    import pandas as pd
+    df_data = []
+    for c in cases:
+        df_data.append({
+            "用例编号": c.case_no,
+            "模块": c.module[:20],
+            "接口URL": c.api_url[:50],
+            "请求方式": c.method,
+            "预期状态码": c.expected_status,
+            "预期返回": c.expected_body[:60],
+            "备注": c.remark[:40] if c.remark else "",
+        })
+
+    df = pd.DataFrame(df_data)
+
+    # 可编辑表格（只读）
+    st.dataframe(df, use_container_width=True, hide_index=True)
+
+    # 详情展开
+    with st.expander("查看详情"):
+        case_options = [c.case_no for c in cases]
+        selected_no = st.selectbox("选择用例编号", [""] + case_options, key="api_detail_select")
+        if selected_no:
+            selected = next((c for c in cases if c.case_no == selected_no), None)
+            if selected:
+                st.write(f"**用例编号**: {selected.case_no}")
+                st.write(f"**模块**: {selected.module}")
+                st.write(f"**请求方式**: {selected.method}")
+                st.write(f"**完整URL**: {selected.full_url}")
+                st.write(f"**预期状态码**: {selected.expected_status}")
+                st.write(f"**预期返回内容**: {selected.expected_body}")
+                st.write(f"**URL参数**: `{selected.url_params}`")
+                st.write(f"**表单参数**: `{selected.form_params}`")
+                st.write(f"**JSON参数**: `{selected.json_params}`")
+                if selected.extract_params:
+                    st.write(f"**提取参数**: {selected.extract_params}")
+                if selected.required_params:
+                    st.write(f"**需要参数**: {selected.required_params}")
+                if selected.remark:
+                    st.write(f"**备注**: {selected.remark}")
+
+    # 批量操作
+    col_del, col_export = st.columns(2)
+    with col_del:
+        if st.button("🗑 清空全部接口用例", key="api_clear_all", type="secondary"):
+            deleted = api_store.delete_by_project("")
+            st.warning(f"已删除 {deleted} 条接口用例")
+            st.rerun()
+    with col_export:
+        if st.button("📥 导出为 Excel", key="api_export_excel"):
+            from tempfile import NamedTemporaryFile
+            with NamedTemporaryFile(delete=False, suffix=".xlsx") as tmp:
+                export_path = tmp.name
+            try:
+                api_store.export_to_excel(export_path)
+                with open(export_path, "rb") as f:
+                    data = f.read()
+                st.download_button(
+                    label="📥 下载接口用例 Excel",
+                    data=data,
+                    file_name="api_test_cases.xlsx",
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    key="download_api_excel",
+                )
+            except Exception as e:
+                st.error(f"导出失败: {e}")

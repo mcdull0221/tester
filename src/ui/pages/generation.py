@@ -1,6 +1,8 @@
 """AI Generation page — unified generation + review workflow."""
 from __future__ import annotations
 
+from pathlib import Path
+
 import streamlit as st
 
 from src.ui.components import section_header
@@ -198,8 +200,160 @@ def show():
                             if user_input.strip():
                                 mcp_inputs[mcp_name] = user_input.strip()
 
-            # ── Generate Button ──
-            if st.button("🚀 开始分析并生成", type="primary", width="stretch", key="btn_generate"):
+            # ── API 用例生成的两阶段流程 ──
+            if gen_mode == "API 用例":
+                # 阶段一：解析文档
+                if st.button("🚀 开始解析接口文档", type="primary", width="stretch", key="btn_parse_api"):
+                    if not project_name:
+                        st.error("请输入项目名称")
+                    elif not uploaded_files:
+                        st.error("请上传 API 文档")
+                    else:
+                        # 解析并保存到 session_state
+                        try:
+                            from src.parsers.swagger_parser import SwaggerMarkdownParser
+                            import tempfile, os
+
+                            parser = SwaggerMarkdownParser()
+                            endpoints = []
+
+                            for uf in uploaded_files:
+                                uf.seek(0)
+                                with tempfile.NamedTemporaryFile(
+                                    delete=False, suffix=uf.name.split(".")[-1],
+                                    mode="wb",
+                                ) as tmp:
+                                    tmp.write(uf.read())
+                                    tmp_path = tmp.name
+                                try:
+                                    spec = parser.parse_endpoints(Path(tmp_path))
+                                    endpoints.extend([e.to_dict() for e in spec.endpoints])
+                                except Exception as e:
+                                    st.warning(f"解析 {uf.name} 失败: {e}")
+                                finally:
+                                    os.unlink(tmp_path)
+
+                            if endpoints:
+                                st.session_state["api_endpoints"] = endpoints
+                                st.session_state["api_project_name"] = project_name
+                                st.rerun()
+                            else:
+                                st.warning("未从文档中解析到接口定义")
+                        except Exception as e:
+                            st.error(f"解析失败: {e}")
+
+                # 阶段二：已解析，显示配置和生成界面
+                elif "api_endpoints" in st.session_state:
+                    endpoints = st.session_state["api_endpoints"]
+                    project_name = st.session_state.get("api_project_name", project_name)
+
+                    from src.storage.api_case_store import ApiCaseStore
+                    from src.agents.api_case_generator import ApiCaseGenerator
+
+                    api_case_store = ApiCaseStore()
+                    api_gen = ApiCaseGenerator(api_case_store)
+
+                    api_base_url = st.text_input(
+                        "API 基地址",
+                        value="https://api.example.com",
+                        key="gen_api_base_url",
+                    )
+
+                    st.info(f"📋 共解析到 {len(endpoints)} 个接口")
+
+                    # 展示接口列表
+                    with st.expander("查看解析到的接口列表"):
+                        for ep in endpoints[:20]:
+                            st.write(f"  `{ep['method']}` {ep['path']} — {ep.get('summary', '')[:40]}")
+                        if len(endpoints) > 20:
+                            st.write(f"  ... 共 {len(endpoints)} 个（仅显示前 20 个）")
+
+                    # 限制生成数量
+                    if len(endpoints) <= 1:
+                        max_endpoints = len(endpoints)
+                    else:
+                        max_endpoints = st.slider(
+                            "最多生成几个接口的用例",
+                            min_value=1, max_value=min(20, len(endpoints)),
+                            value=min(5, len(endpoints)),
+                            key="gen_api_max_ep",
+                        )
+
+                    col1, col2 = st.columns(2)
+                    with col1:
+                        generate_clicked = st.button("🤖 开始生成接口用例", type="primary", key="gen_api_start")
+                    with col2:
+                        if st.button("🔄 重新解析文档", key="btn_reparse_api"):
+                            del st.session_state["api_endpoints"]
+                            st.rerun()
+
+                    if generate_clicked:
+                        all_cases = []
+
+                        progress = st.progress(0, text="准备生成...")
+                        for i, ep in enumerate(endpoints[:max_endpoints]):
+                            progress.progress(
+                                i / max_endpoints,
+                                text=f"正在生成第 {i+1}/{max_endpoints} 个接口: {ep.get('path', '')}",
+                            )
+                            try:
+                                cases = api_gen.from_swagger_endpoint(
+                                    module=project_name,
+                                    endpoint=ep,
+                                    base_url=api_base_url,
+                                    project_name=project_name,
+                                )
+                                all_cases.extend(cases)
+                            except Exception as e:
+                                st.warning(f"接口 {ep.get('path', '')} 生成失败: {e}")
+
+                        progress.progress(1.0, text="生成完成！")
+
+                        if all_cases:
+                            st.session_state["api_generated_cases"] = all_cases
+                            st.rerun()
+
+                    # 展示已生成的结果 + 保存按钮（独立于 generate_clicked）
+                    if "api_generated_cases" in st.session_state:
+                        all_cases = st.session_state["api_generated_cases"]
+                        st.success(f"共生成 {len(all_cases)} 条接口测试用例")
+
+                        # 按模块统计
+                        modules = {}
+                        for c in all_cases:
+                            modules[c.module] = modules.get(c.module, 0) + 1
+                        st.write("**模块分布**:", " | ".join(f"{k}: {v}" for k, v in modules.items()))
+
+                        # 展示结果
+                        for case in all_cases:
+                            with st.expander(f"[{case.method}] {case.api_url} — {case.remark[:30] if case.remark else ''}"):
+                                st.write(f"**用例编号**: {case.case_no}")
+                                st.write(f"**模块**: {case.module}")
+                                st.write(f"**预期状态码**: {case.expected_status}")
+                                st.write(f"**预期返回**: {case.expected_body[:100]}..." if len(case.expected_body) > 100 else f"**预期返回**: {case.expected_body}")
+                                if case.json_params and case.json_params != "{}":
+                                    st.write(f"**JSON 参数**: `{case.json_params[:100]}`")
+                                if case.remark:
+                                    st.write(f"**备注**: {case.remark}")
+
+                        # 保存按钮（独立于生成按钮，不会因重渲染丢失）
+                        col_save, col_clear = st.columns(2)
+                        with col_save:
+                            if st.button("💾 确认保存全部用例", key="gen_api_save_all"):
+                                case_ids = api_gen.save_cases(all_cases, project_name=project_name)
+                                st.success(f"已保存 {len(case_ids)} 条接口用例到数据库")
+                                # 清理 session_state
+                                for key in ["api_endpoints", "api_generated_cases"]:
+                                    if key in st.session_state:
+                                        del st.session_state[key]
+                                st.rerun()
+                        with col_clear:
+                            if st.button("🗑 丢弃生成结果", key="gen_api_discard"):
+                                del st.session_state["api_generated_cases"]
+                                st.rerun()
+
+            # ── Generate Button（非 API 模式） ──
+            elif st.button("🚀 开始分析并生成", type="primary", width="stretch", key="btn_generate"):
                 file_text = "\n\n".join(file_texts)
                 has_files = bool(file_text.strip())
                 has_urls = bool(urls)
@@ -209,114 +363,6 @@ def show():
                     st.error("请输入项目名称")
                 elif not has_files and not has_urls and not has_mcp:
                     st.error("请至少选择一种输入来源并提供内容")
-
-                elif gen_mode == "API 用例":
-                    # ── API 用例生成路径（按接口逐个生成） ──
-                    try:
-                        from src.storage.api_step_store import ApiStepStore
-                        from src.agents.api_case_generator import ApiCaseGenerator
-                        from src.parsers.swagger_parser import SwaggerMarkdownParser
-
-                        api_step_store = ApiStepStore()
-                        api_gen = ApiCaseGenerator(store, api_step_store)
-                        parser = SwaggerMarkdownParser()
-
-                        api_base_url = st.text_input(
-                            "API 基地址",
-                            value="https://api.example.com",
-                            key="gen_api_base_url",
-                        )
-
-                        # 解析 Swagger 文档，提取 endpoint 列表
-                        import tempfile, os
-                        endpoints = []
-                        for uf in uploaded_files if uploaded_files else []:
-                            with tempfile.NamedTemporaryFile(
-                                delete=False, suffix=uf.name.split(".")[-1],
-                                mode="wb",
-                            ) as tmp:
-                                tmp.write(uf.read())
-                                tmp_path = tmp.name
-                            try:
-                                spec = parser.parse_endpoints(Path(tmp_path))
-                                endpoints.extend([e.to_dict() for e in spec.endpoints])
-                            except Exception as e:
-                                st.warning(f"解析 {uf.name} 失败: {e}")
-                            finally:
-                                os.unlink(tmp_path)
-
-                        if not endpoints:
-                            st.warning("未从文档中解析到接口定义，请检查上传的文件是否包含 Swagger 格式的 API 文档")
-                        else:
-                            st.info(f"📋 共解析到 {len(endpoints)} 个接口，将逐个生成用例")
-
-                            # 展示接口列表供用户确认
-                            with st.expander("查看解析到的接口列表"):
-                                for ep in endpoints[:20]:
-                                    st.write(f"  `{ep['method']}` {ep['path']} — {ep.get('summary', '')[:40]}")
-                                if len(endpoints) > 20:
-                                    st.write(f"  ... 共 {len(endpoints)} 个（仅显示前 20 个）")
-
-                            # 限制生成数量（避免 LLM 调用过多）
-                            max_endpoints = st.slider(
-                                "最多生成几个接口的用例",
-                                min_value=1, max_value=min(20, len(endpoints)),
-                                value=min(5, len(endpoints)),
-                                key="gen_api_max_ep",
-                            )
-
-                            # 生成按钮
-                            if st.button("🤖 开始生成接口用例", type="primary", key="gen_api_start"):
-                                all_cases = []
-                                all_details = []
-
-                                progress = st.progress(0, text="准备生成...")
-                                for i, ep in enumerate(endpoints[:max_endpoints]):
-                                    progress.progress(
-                                        i / max_endpoints,
-                                        text=f"正在生成第 {i+1}/{max_endpoints} 个接口: {ep.get('path', '')}",
-                                    )
-                                    try:
-                                        cases, details = api_gen.from_swagger_endpoint(
-                                            module=project_name,
-                                            endpoint=ep,
-                                            base_url=api_base_url,
-                                        )
-                                        all_cases.extend(cases)
-                                        all_details.extend(details)
-                                    except Exception as e:
-                                        st.warning(f"接口 {ep.get('path', '')} 生成失败: {e}")
-
-                                progress.progress(1.0, text="生成完成！")
-
-                                if all_cases:
-                                    st.success(f"共生成 {len(all_cases)} 条接口测试用例")
-                                    # 按维度统计
-                                    dims = {}
-                                    for c in all_cases:
-                                        d = c.tags.split(",")[0] if c.tags else "未分类"
-                                        dims[d] = dims.get(d, 0) + 1
-                                    st.write("**维度分布**:", " | ".join(f"{k}: {v}" for k, v in dims.items()))
-
-                                    # 展示结果
-                                    for case in all_cases:
-                                        with st.expander(f"[{case.priority}] {case.test_item}"):
-                                            st.write(f"**类型**: {case.case_type}")
-                                            st.write(f"**模块**: {case.module_path}")
-                                            st.write(f"**预期**: {case.expected_result}")
-                                            if case.remark:
-                                                st.write(f"**备注**: {case.remark}")
-
-                                    # 保存按钮
-                                    if st.button("💾 确认保存全部用例", key="gen_api_save_all"):
-                                        case_ids = api_gen.save_cases(all_cases, all_details)
-                                        st.success(f"已保存 {len(case_ids)} 条用例")
-                                else:
-                                    st.warning("未生成任何用例")
-
-                    except Exception as e:
-                        st.error(f"API 用例生成失败: {e}")
-                        st.exception(e)
 
                 else:
                     # ── Pre-check: modao.cc URLs will use browser rendering ──
