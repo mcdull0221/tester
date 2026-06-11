@@ -32,6 +32,33 @@ def _infer_url_from_preconditions(case) -> str:
         return ""
 
 
+def _build_api_details_from_case(case, db_path: str) -> dict[int, dict]:
+    """从 ApiCase 表回退构造 api_details（当 api_step_details 为空时）。
+
+    ApiCase 是单步骤用例，所以只构造 step_index=0 的一条详情。
+    """
+    from src.storage.api_case_store import ApiCaseStore
+    api_store = ApiCaseStore(db_path)
+    api_case = None
+    if getattr(case, "case_id", ""):
+        api_case = api_store.get(case.case_id)
+    if not api_case:
+        return {}
+
+    return {
+        0: {
+            "api_method": api_case.method,
+            "api_url": api_case.api_url,
+            "api_headers": "",
+            "api_body": api_case.json_params if api_case.json_params not in ("{}", "") else "",
+            "api_query_params": api_case.url_params if api_case.url_params not in ("{}", "") else "",
+            "api_expected_status": api_case.expected_status,
+            "api_expected_body": api_case.expected_body,
+            "api_extract": api_case.extract_params,
+        }
+    }
+
+
 def show():
     st.title("▶️ 测试执行")
 
@@ -459,6 +486,7 @@ def _execute_case_impl(case, db_path, browser_type, headed, runner_type,
                     # ── API Runner (no browser needed) ──
                     from src.drivers.api_runner import ApiRunner
                     from src.storage.api_step_store import ApiStepStore
+                    from src.storage.api_case_store import ApiCaseStore
 
                     api_headers = {}
                     if login_mgr and hasattr(login_mgr, "get_api_token"):
@@ -469,6 +497,10 @@ def _execute_case_impl(case, db_path, browser_type, headed, runner_type,
                     # 加载 API 步骤详情（扩展表）
                     api_step_store = ApiStepStore()
                     api_details = api_step_store.get_all(case.case_id)
+
+                    # 回退：扩展表为空时从 ApiCase 表构造
+                    if not api_details:
+                        api_details = _build_api_details_from_case(case, db_path)
 
                     runner = ApiRunner(
                         base_url=base_url,
@@ -843,7 +875,37 @@ def _render_api_execute(db_path: str):
     with col_timeout:
         timeout = st.number_input("超时 (秒)", value=30, min_value=5, max_value=120, key="api_exec_timeout")
 
+    # 请求头配置
+    with st.expander("🔧 请求头配置", expanded=False):
+        auth_token = st.text_input(
+            "Authorization Token",
+            value="bc0a3867a4b542e599d0bf59e16aa67a",
+            placeholder="Bearer token 或 API Key",
+            key="api_exec_auth_token",
+            help="留空则不发送 Authorization 头",
+        )
+        custom_headers_text = st.text_area(
+            "自定义请求头 (每行一个, 格式: Key: Value)",
+            value="Accept: application/json, text/plain, */*\n"
+                  "Accept-Language: zh-CN\n"
+                  "Content-Type: application/json;charset=UTF-8\n"
+                  "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/149.0.0.0 Safari/537.36 Edg/149.0.0.0",
+            height=120,
+            key="api_exec_headers",
+            help="Connection/Sec-Fetch-* 等头由 httpx 自动管理，无需手动设置",
+        )
+
     if st.button("▶️ 执行接口用例", type="primary", key="api_exec_btn"):
+        # 解析请求头
+        default_headers = {}
+        if auth_token.strip():
+            default_headers["Authorization"] = auth_token.strip()
+        for line in custom_headers_text.strip().split("\n"):
+            line = line.strip()
+            if ":" in line:
+                key, val = line.split(":", 1)
+                default_headers[key.strip()] = val.strip()
+
         # 构建完整 URL
         url = api_case.full_url if api_case.api_url.startswith("http") else base_url.rstrip("/") + "/" + api_case.api_url.lstrip("/")
 
@@ -865,23 +927,67 @@ def _render_api_execute(db_path: str):
         t_start = time.time()
 
         try:
-            with httpx.Client(timeout=float(timeout), verify=False, follow_redirects=True) as client:
+            with httpx.Client(timeout=float(timeout), verify=False, follow_redirects=True, headers=default_headers) as client:
+                # 构建请求
                 if api_case.method == "GET":
-                    resp = client.get(url, params=url_params)
+                    req = client.build_request("GET", url, params=url_params)
                 elif api_case.method == "POST":
-                    resp = client.post(url, json=json_body, params=url_params)
+                    req = client.build_request("POST", url, json=json_body, params=url_params)
                 elif api_case.method == "PUT":
-                    resp = client.put(url, json=json_body, params=url_params)
+                    req = client.build_request("PUT", url, json=json_body, params=url_params)
                 elif api_case.method == "DELETE":
-                    resp = client.delete(url, params=url_params)
+                    req = client.build_request("DELETE", url, params=url_params)
                 elif api_case.method == "PATCH":
-                    resp = client.patch(url, json=json_body, params=url_params)
+                    req = client.build_request("PATCH", url, json=json_body, params=url_params)
                 else:
-                    resp = client.request(api_case.method, url, json=json_body, params=url_params)
+                    req = client.build_request(api_case.method, url, json=json_body, params=url_params)
 
+                resp = client.send(req)
                 duration_ms = int((time.time() - t_start) * 1000)
 
-                # 断言
+                # ── 请求详情 ──
+                with st.expander("📤 请求详情", expanded=True):
+                    st.write(f"**方法**: `{req.method}`")
+                    st.write(f"**URL**: `{req.url}`")
+
+                    if req.headers:
+                        st.write("**请求头**:")
+                        headers_display = {k: v for k, v in req.headers.items() if k not in ("host", "accept-encoding", "connection")}
+                        st.json(headers_display)
+
+                    if url_params:
+                        st.write("**URL 参数 (Query)**:")
+                        st.json(url_params)
+
+                    if json_body:
+                        st.write("**请求体 (JSON)**:")
+                        st.json(json_body)
+                    elif req.content:
+                        st.write(f"**请求体**: {req.content.decode('utf-8', errors='replace')[:2000]}")
+
+                # ── 响应详情 ──
+                with st.expander("📥 响应详情", expanded=True):
+                    st.write(f"**状态码**: `{resp.status_code}`")
+                    st.write(f"**耗时**: `{duration_ms}ms`")
+
+                    if resp.headers:
+                        st.write("**响应头**:")
+                        resp_headers = {k: v for k, v in resp.headers.items() if k in ("content-type", "content-length", "server", "x-request-id", "date")}
+                        st.json(resp_headers)
+
+                    st.write(f"**Content-Type**: `{resp.headers.get('content-type', 'N/A')}`")
+                    st.write(f"**响应大小**: {len(resp.content)} bytes")
+
+                    try:
+                        resp_json = resp.json()
+                        st.write("**响应体 (JSON)**:")
+                        st.json(resp_json)
+                    except Exception:
+                        st.write("**响应体 (Text)**:")
+                        st.text(resp.text[:2000])
+
+                # ── 断言结果 ──
+                st.divider()
                 status_ok = resp.status_code == api_case.expected_status
                 body_ok = True
                 body_fail_reason = ""
@@ -892,31 +998,23 @@ def _render_api_execute(db_path: str):
 
                 passed = status_ok and body_ok
 
-                # 显示结果
-                if passed:
-                    st.success(f"✅ 测试通过 — {resp.status_code} ({duration_ms}ms)")
-                else:
-                    reasons = []
-                    if not status_ok:
-                        reasons.append(f"状态码不匹配: 期望 {api_case.expected_status}, 实际 {resp.status_code}")
-                    if not body_ok:
-                        reasons.append(body_fail_reason)
-                    st.error(f"❌ 测试失败 — {'; '.join(reasons)} ({duration_ms}ms)")
-
-                # 响应详情
-                with st.expander("📊 响应详情"):
-                    st.write(f"**状态码**: {resp.status_code}")
-                    st.write(f"**耗时**: {duration_ms}ms")
-                    st.write(f"**Content-Type**: {resp.headers.get('content-type', 'N/A')}")
-                    try:
-                        resp_json = resp.json()
-                        st.json(resp_json)
-                    except Exception:
-                        st.text(resp.text[:2000])
+                col_pass, col_detail = st.columns([1, 2])
+                with col_pass:
+                    if passed:
+                        st.success(f"✅ 测试通过 ({duration_ms}ms)")
+                    else:
+                        st.error(f"❌ 测试失败 ({duration_ms}ms)")
+                with col_detail:
+                    st.write("**断言明细**:")
+                    check_status = "✅" if status_ok else "❌"
+                    check_body = "✅" if body_ok else "❌"
+                    st.write(f"{check_status} 状态码: 期望={api_case.expected_status} / 实际={resp.status_code}")
+                    if api_case.expected_body:
+                        st.write(f"{check_body} 响应体子串: '{api_case.expected_body[:80]}'")
 
         except httpx.ConnectError:
-            st.error(f"❌ 连接失败: 无法连接到 {url}")
+            st.error(f"❌ 连接失败: 无法连接到 `{url}`\n\n请检查 API 基地址和接口 URL 是否正确")
         except httpx.TimeoutException:
-            st.error(f"❌ 请求超时 ({timeout}s): {url}")
+            st.error(f"❌ 请求超时 ({timeout}s): `{url}`")
         except Exception as e:
             st.error(f"❌ 执行异常: {e}")

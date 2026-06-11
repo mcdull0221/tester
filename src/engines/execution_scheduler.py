@@ -380,18 +380,40 @@ class ExecutionScheduler:
                 # API path: pure HTTP, no browser needed
                 from src.drivers.api_runner import ApiRunner
                 from src.storage.api_step_store import ApiStepStore
+                from src.storage.api_case_store import ApiCaseStore
+
                 api_headers = {}
                 if login_mgr and hasattr(login_mgr, "get_api_token"):
                     token = login_mgr.get_api_token()
                     if token:
                         api_headers["Authorization"] = f"Bearer {token}"
                 api_step_store = ApiStepStore()
+                api_details = api_step_store.get_all(case.case_id)
+
+                # 回退：扩展表为空时从 ApiCase 表构造
+                if not api_details:
+                    api_store = ApiCaseStore(self._db_path)
+                    api_case = api_store.get(case.case_id) if case.case_id else None
+                    if api_case:
+                        api_details = {
+                            0: {
+                                "api_method": api_case.method,
+                                "api_url": api_case.api_url,
+                                "api_headers": "",
+                                "api_body": api_case.json_params if api_case.json_params not in ("{}", "") else "",
+                                "api_query_params": api_case.url_params if api_case.url_params not in ("{}", "") else "",
+                                "api_expected_status": api_case.expected_status,
+                                "api_expected_body": api_case.expected_body,
+                                "api_extract": api_case.extract_params,
+                            }
+                        }
+
                 runner = ApiRunner(
                     base_url=self._base_url,
                     default_headers=api_headers,
                     snapshot_store=api_step_store,
                 )
-                result = runner.execute_case(case)
+                result = runner.execute_case(case, api_details=api_details)
             else:
                 # POKB path: use Python Playwright runner
                 runner = WebTestRunner(

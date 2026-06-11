@@ -820,11 +820,13 @@ def _render_api_cases(db_path: str):
     st.metric("接口用例总数", total)
 
     # 筛选
-    col1, col2 = st.columns(2)
+    col1, col2, col3 = st.columns(3)
     with col1:
         search_text = st.text_input("🔍 搜索", placeholder="URL / 模块 / 用例编号...", key="api_search")
     with col2:
         method_filter = st.selectbox("请求方式", ["全部", "GET", "POST", "PUT", "DELETE", "PATCH"], key="api_method_filter")
+    with col3:
+        st.write("")  # placeholder
 
     # 加载
     cases = api_store.list_all(limit=500)
@@ -847,47 +849,62 @@ def _render_api_cases(db_path: str):
         st.info("暂无接口用例，请通过「AI 生成」页面创建")
         return
 
-    # 表格展示
+    # 可编辑表格（支持行选择）
     import pandas as pd
     df_data = []
     for c in cases:
         df_data.append({
             "用例编号": c.case_no,
-            "模块": c.module[:20],
+            "模块": c.module[:25],
             "接口URL": c.api_url[:50],
             "请求方式": c.method,
             "预期状态码": c.expected_status,
             "预期返回": c.expected_body[:60],
             "备注": c.remark[:40] if c.remark else "",
+            "_id": c.id,
+            "_index": len(df_data),
         })
 
     df = pd.DataFrame(df_data)
 
-    # 可编辑表格（只读）
-    st.dataframe(df, use_container_width=True, hide_index=True)
+    # 使用 data_editor 支持行选择
+    edited = st.data_editor(
+        df.drop(columns=["_id", "_index"]),
+        use_container_width=True,
+        hide_index=True,
+        num_rows="fixed",
+        key="api_cases_editor",
+        column_config={
+            "用例编号": st.column_config.TextColumn(width="small"),
+            "模块": st.column_config.TextColumn(width="medium"),
+            "接口URL": st.column_config.TextColumn(width="large"),
+            "请求方式": st.column_config.TextColumn(width="small"),
+            "预期状态码": st.column_config.NumberColumn(width="small"),
+            "预期返回": st.column_config.TextColumn(width="medium"),
+            "备注": st.column_config.TextColumn(width="medium"),
+        },
+        disabled=True,
+    )
 
-    # 详情展开
-    with st.expander("查看详情"):
-        case_options = [c.case_no for c in cases]
-        selected_no = st.selectbox("选择用例编号", [""] + case_options, key="api_detail_select")
-        if selected_no:
-            selected = next((c for c in cases if c.case_no == selected_no), None)
-            if selected:
-                st.write(f"**用例编号**: {selected.case_no}")
-                st.write(f"**模块**: {selected.module}")
-                st.write(f"**请求方式**: {selected.method}")
-                st.write(f"**完整URL**: {selected.full_url}")
-                st.write(f"**预期状态码**: {selected.expected_status}")
-                st.write(f"**预期返回内容**: {selected.expected_body}")
-                st.write(f"**URL参数**: `{selected.url_params}`")
-                st.write(f"**表单参数**: `{selected.form_params}`")
-                st.write(f"**JSON参数**: `{selected.json_params}`")
-                if selected.extract_params:
-                    st.write(f"**提取参数**: {selected.extract_params}")
-                if selected.required_params:
-                    st.write(f"**需要参数**: {selected.required_params}")
-                if selected.remark:
-                    st.write(f"**备注**: {selected.remark}")
+    # 用行选择实现详情查看
+    selected_rows = edited.index.to_list() if hasattr(edited, 'index') else []
+    # 通过 session_state 跟踪选中行
+    sel_key = "api_cases_selected_index"
+    if sel_key not in st.session_state:
+        st.session_state[sel_key] = -1
+
+    # 行选择下拉（用 case_no 做 key 直接映射）
+    all_options = [""] + [f"[{c.method}] {c.case_no} — {c.api_url}" for c in cases]
+    case_by_label = {f"[{c.method}] {c.case_no} — {c.api_url}": c for c in cases}
+
+    selected_label = st.selectbox(
+        "选择用例查看/编辑详情",
+        all_options,
+        key="api_case_detail_select",
+    )
+
+    if selected_label and selected_label in case_by_label:
+        _render_api_case_detail(api_store, case_by_label[selected_label])
 
     # 批量操作
     col_del, col_export = st.columns(2)
@@ -914,3 +931,101 @@ def _render_api_cases(db_path: str):
                 )
             except Exception as e:
                 st.error(f"导出失败: {e}")
+            finally:
+                try:
+                    os.unlink(export_path)
+                except OSError:
+                    pass
+
+
+def _render_api_case_detail(api_store, case):
+    """渲染 API 用例详情 + 编辑表单。"""
+    from src.storage.api_case_model import ApiCase
+
+    st.divider()
+    st.subheader(f"📝 {case.case_no}")
+
+    edit_mode = st.session_state.get("api_case_edit_mode") == case.id
+
+    if not edit_mode:
+        # 只读详情
+        col_a, col_b = st.columns(2)
+        with col_a:
+            st.write(f"**用例编号**: {case.case_no}")
+            st.write(f"**模块**: {case.module}")
+            st.write(f"**请求方式**: {case.method}")
+            st.write(f"**接口URL**: `{case.api_url}`")
+            st.write(f"**完整URL**: `{case.full_url}`")
+        with col_b:
+            st.write(f"**预期状态码**: {case.expected_status}")
+            st.write(f"**预期返回**: {case.expected_body}")
+            if case.extract_params:
+                st.write(f"**提取参数**: {case.extract_params}")
+            if case.required_params:
+                st.write(f"**需要参数**: {case.required_params}")
+
+        if case.json_params and case.json_params != "{}":
+            with st.expander("JSON 参数"):
+                st.code(case.json_params, language="json")
+        if case.url_params and case.url_params != "{}":
+            with st.expander("URL 参数"):
+                st.code(case.url_params, language="json")
+        if case.remark:
+            st.write(f"**备注**: {case.remark}")
+
+        col_edit, col_del = st.columns(2)
+        with col_edit:
+            if st.button("✏️ 编辑", key=f"api_edit_{case.id}"):
+                st.session_state["api_case_edit_mode"] = case.id
+                st.rerun()
+        with col_del:
+            if st.button("🗑 删除", key=f"api_del_{case.id}", type="secondary"):
+                api_store.delete(case.id)
+                st.success(f"已删除 {case.case_no}")
+                st.rerun()
+    else:
+        # 编辑表单
+        with st.form(f"api_edit_form_{case.id}"):
+            st.caption("编辑接口用例")
+
+            col1, col2 = st.columns(2)
+            with col1:
+                new_module = st.text_input("模块", value=case.module)
+                new_method = st.selectbox("请求方式", ["GET", "POST", "PUT", "DELETE", "PATCH"],
+                                          index=["GET", "POST", "PUT", "DELETE", "PATCH"].index(case.method) if case.method in ["GET", "POST", "PUT", "DELETE", "PATCH"] else 0)
+            with col2:
+                new_api_url = st.text_input("接口URL", value=case.api_url)
+                new_expected_status = st.number_input("预期状态码", value=case.expected_status, min_value=100, max_value=599)
+
+            new_expected_body = st.text_input("预期返回内容", value=case.expected_body)
+            new_json_params = st.text_area("JSON 参数", value=case.json_params, height=80)
+            new_url_params = st.text_area("URL 参数", value=case.url_params, height=60)
+            new_extract_params = st.text_input("提取参数", value=case.extract_params)
+            new_required_params = st.text_input("需要参数", value=case.required_params)
+            new_remark = st.text_area("备注", value=case.remark, height=60)
+
+            cc1, cc2 = st.columns(2)
+            with cc1:
+                cancel = st.form_submit_button("取消")
+            with cc2:
+                submit = st.form_submit_button("💾 保存修改", type="primary")
+
+            if cancel:
+                st.session_state["api_case_edit_mode"] = None
+                st.rerun()
+
+            if submit:
+                case.module = new_module
+                case.method = new_method
+                case.api_url = new_api_url
+                case.expected_status = int(new_expected_status)
+                case.expected_body = new_expected_body
+                case.json_params = new_json_params
+                case.url_params = new_url_params
+                case.extract_params = new_extract_params
+                case.required_params = new_required_params
+                case.remark = new_remark
+                api_store.update(case)
+                st.session_state["api_case_edit_mode"] = None
+                st.success(f"已更新 {case.case_no}")
+                st.rerun()
