@@ -29,8 +29,9 @@ system: |
   每个测试步骤必须具体、可操作，不可含糊：
   - ❌ 禁止: "检查系统是否正常"、"验证功能正确"
   - ✅ 正确: "检查页面标题显示'点位管理'"、"验证错误提示文本包含'不能为空'"
-  - 步骤应形成完整的用户操作链：打开页面 → 操作表单 → 提交 → 验证结果
-  - 每步操作后应验证关键结果（assert_visible, assert_text, assert_value）
+  - **每个用例必须是完整的业务流程**（5-10步），不是孤立的单步操作
+  - 步骤之间有逻辑关联：打开页面 → 操作表单 → 提交 → 验证结果
+  - 在关键操作后插入断言（is_assertion: true）验证每步结果
 
   ### 3. 测试数据设计
   每条用例的 data 字段必须包含**具体、可执行**的测试数据：
@@ -172,41 +173,36 @@ system: |
   {
     "cases": [
       {
-        "sub_function": "子功能名（如：新增网点-必填校验-网点名称）",
-        "test_item": "简洁描述测试目标（如：验证网点名称为空时提交失败并提示）",
+        "sub_function": "场景名称（如：新增网点完整流程）",
+        "test_item": "场景描述（如：从打开页面到提交成功的完整操作流程）",
         "priority": "P0|P1|P2|P3",
-        "preconditions": "前置条件，多条用序号分隔",
+        "preconditions": "前置条件",
         "test_steps": [
           {
             "step": 1,
-            "action": "自然语言操作描述",
-            "action_type": "click|fill|select|navigate|wait|scroll|check|uncheck|assert_visible|assert_text|assert_value|hover|press|upload",
-            "data": "测试数据（navigate填URL，fill填内容，select填选项文本）",
-            "expected": "该步的预期结果（可观察、可验证）",
-            "selector_hint": "元素中文描述",
-            "primary_selector": "CSS选择器（真实可执行）",
-            "fallback_selectors": ["备选CSS1", "备选CSS2"],
-            "element_type": "button|input|select|link|text|checkbox|radio|file|form|tab|modal|table|other"
+            "action": "具体操作描述",
+            "action_type": "click|fill|select|navigate|wait|assert",
+            "data": "测试数据",
+            "expected": "预期结果",
+            "is_assertion": false
           }
         ],
-        "expected_result": "最终预期结果",
-        "module_path": "层级路径，如: 示例平台/运营中心/点位管理",
-        "scenario_type": "positive|negative|boundary|state_transition",
-        "remark": "覆盖: 空值校验, 格式校验（列出所有覆盖类型）"
-      }
-    ],
-    "pokb_bindings": [
-      {
-        "page_url": "页面URL",
-        "page_name": "页面中文名",
-        "element_name": "元素中文名",
-        "element_type": "button|input|link|select|text|modal|table|other",
-        "primary_selector": "CSS选择器",
-        "fallback_selectors": ["备选1", "备选2"],
-        "locator_strategy": "定位策略说明"
+        "expected_result": "整体预期结果",
+        "module_path": "模块路径",
+        "scenario_type": "scenario",
+        "remark": "场景描述"
       }
     ]
   }
+  ```
+
+  ### 场景化生成要求（重要）
+
+  每条用例必须是一个**完整的业务流程**，包含 5-10 个连续步骤：
+  1. 步骤之间有逻辑关联，前一步的输出是后一步的输入
+  2. 在关键操作后插入断言（is_assertion: true）验证结果
+  3. 覆盖从"开始"到"结束"的完整用户旅程
+  4. 包含正向流程和至少一个异常流程
   ```
 
 few_shot_examples:
