@@ -1,4 +1,4 @@
-"""Tests for ExecutorHandler — test case execution with smart mode selection."""
+"""Tests for ExecutorHandler — POKB + VL hybrid execution."""
 import pytest
 from unittest.mock import MagicMock
 from src.storage.case_model import TestCase, TestStep
@@ -21,14 +21,14 @@ def handler():
 
 
 class TestExecutorHandler:
-    """Test execution mode logic."""
+    """Test hybrid execution logic."""
 
     def test_initialization(self, handler):
         """Handler initializes with dependencies."""
         assert handler is not None
 
-    def test_select_runner_pokb_high_coverage(self, handler):
-        """Select POKB runner when coverage > 80%."""
+    def test_calculate_coverage_high(self, handler):
+        """High coverage when selectors available."""
         handler._pokb.get_selector = MagicMock(return_value="button:has-text('提交')")
         case = TestCase(
             sub_function="设备管理",
@@ -40,11 +40,11 @@ class TestExecutorHandler:
                 TestStep(step=2, action="点击取消按钮", selector_hint="取消按钮"),
             ],
         )
-        mode = handler.select_runner_mode(case)
-        assert mode == "pokb"
+        coverage = handler.calculate_coverage(case)
+        assert coverage == 1.0
 
-    def test_select_runner_low_coverage(self, handler):
-        """Select VL runner when coverage < 50%."""
+    def test_calculate_coverage_low(self, handler):
+        """Low coverage when no selectors available."""
         handler._pokb.get_selector = MagicMock(return_value=None)
         case = TestCase(
             sub_function="设备管理",
@@ -56,36 +56,20 @@ class TestExecutorHandler:
                 TestStep(step=2, action="点击取消按钮", selector_hint="取消按钮"),
             ],
         )
-        mode = handler.select_runner_mode(case)
-        assert mode == "vl"
+        coverage = handler.calculate_coverage(case)
+        assert coverage == 0.0
 
-    def test_select_runner_medium_coverage(self, handler):
-        """Select VL runner when coverage 50-80%."""
+    def test_calculate_coverage_mixed(self, handler):
+        """Mixed coverage with some selectors."""
         call_count = [0]
-        def mock_get_selector(**kwargs):
+        def mock_get(**kwargs):
             call_count[0] += 1
             return "selector" if call_count[0] <= 1 else None
+        handler._pokb.get_selector = mock_get
 
-        handler._pokb.get_selector = mock_get_selector
         case = TestCase(
             sub_function="设备管理",
             test_item="新增设备",
-            priority="P0",
-            preconditions="已登录",
-            test_steps=[
-                TestStep(step=1, action="点击提交按钮", selector_hint="提交按钮"),
-                TestStep(step=2, action="点击取消按钮", selector_hint="取消按钮"),
-            ],
-        )
-        mode = handler.select_runner_mode(case)
-        assert mode == "vl"
-
-    def test_calculate_coverage(self, handler):
-        """Calculate POKB coverage for a case."""
-        handler._pokb.get_selector = MagicMock(return_value="selector")
-        case = TestCase(
-            sub_function="设备管理",
-            test_item="测试",
             priority="P0",
             preconditions="已登录",
             test_steps=[
@@ -94,10 +78,10 @@ class TestExecutorHandler:
             ],
         )
         coverage = handler.calculate_coverage(case)
-        assert coverage == 1.0  # Both steps have selectors
+        assert coverage == 0.5
 
     def test_calculate_coverage_empty(self, handler):
-        """Coverage is 0 for case with no steps."""
+        """Coverage is 0 for empty steps."""
         case = TestCase(
             sub_function="设备管理",
             test_item="测试",
@@ -107,3 +91,10 @@ class TestExecutorHandler:
         )
         coverage = handler.calculate_coverage(case)
         assert coverage == 0.0
+
+    def test_extract_click_text(self, handler):
+        """Extract clickable text from action."""
+        assert handler._extract_click_text("点击登录按钮") == "登录"
+        assert handler._extract_click_text("点击提交") == "提交"
+        assert handler._extract_click_text("选择设备类型") == "设备类型"
+        assert handler._extract_click_text("普通操作") == ""

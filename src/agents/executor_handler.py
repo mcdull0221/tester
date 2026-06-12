@@ -1,15 +1,11 @@
-"""ExecutorHandler — test case execution with smart mode selection.
+"""ExecutorHandler — POKB + VL hybrid execution.
 
-Workflow:
-1. Calculate POKB coverage for the case
-2. Select runner mode based on coverage
-3. Execute with selected runner
-4. Collect results and trigger learning
+Strategy:
+1. Try POKB CSS selector (fastest, zero LLM)
+2. Try text-based locator (fast, no LLM)
+3. Fallback to VL model (accurate but slow)
 
-Modes:
-- pokb: CSS selectors from POKB (zero LLM, fastest)
-- vl: VL model understands page visually (most reliable)
-- auto: POKB first, VL fallback
+This hybrid approach combines POKB speed with VL reliability.
 """
 from __future__ import annotations
 import base64
@@ -33,13 +29,8 @@ if TYPE_CHECKING:
     from src.storage.case_model import TestCase, ExecutionResult
 
 
-# Coverage thresholds for mode selection
-POKB_HIGH_THRESHOLD = 0.8
-POKB_LOW_THRESHOLD = 0.5
-
-
 class ExecutorHandler:
-    """Handle test case execution with smart mode selection."""
+    """Handle test case execution with POKB + VL hybrid strategy."""
 
     def __init__(
         self,
@@ -53,34 +44,28 @@ class ExecutorHandler:
         self._pokb = pokb
         self._execution_store = execution_store
 
-    def execute(self, case: "TestCase", runner_mode: str = "auto",
+    def execute(self, case: "TestCase", runner_mode: str = "hybrid",
                 headed: bool = False, page=None, **kwargs) -> dict:
-        """Execute a test case.
+        """Execute a test case using hybrid strategy.
 
         Args:
             case: TestCase to execute
-            runner_mode: "pokb" | "vl" | "auto"
+            runner_mode: "pokb" | "vl" | "hybrid"
             headed: Whether to show browser window
-            page: Playwright page (required for vl/pokb modes)
+            page: Playwright page
 
         Returns:
             Execution result dict
         """
-        # Auto-select mode if not specified
-        if runner_mode == "auto":
-            runner_mode = self.select_runner_mode(case)
-            logger.info(f"[Executor] Auto-selected mode: {runner_mode}")
-
         coverage = self.calculate_coverage(case)
-        logger.info(f"[Executor] POKB coverage: {coverage:.0%}, mode: {runner_mode}")
+        logger.info(f"[Executor] POKB coverage: {coverage:.0%}")
 
-        # Execute based on mode
-        if runner_mode == "vl":
-            result = self._run_with_vl(case, page, **kwargs)
-        elif runner_mode == "pokb":
-            result = self._run_with_pokb(case, page, **kwargs)
+        if runner_mode == "pokb":
+            result = self._run_pokb_only(case, page)
+        elif runner_mode == "vl":
+            result = self._run_vl_only(case, page)
         else:
-            result = self._run_with_vl(case, page, **kwargs)
+            result = self._run_hybrid(case, page)
 
         return {
             "case_id": case.case_id,
@@ -88,17 +73,6 @@ class ExecutorHandler:
             "pokb_coverage": coverage,
             "result": result,
         }
-
-    def select_runner_mode(self, case: "TestCase") -> str:
-        """Select runner mode based on POKB coverage.
-
-        Returns: "pokb" | "vl"
-        """
-        coverage = self.calculate_coverage(case)
-        if coverage > POKB_HIGH_THRESHOLD:
-            return "pokb"
-        else:
-            return "vl"
 
     def calculate_coverage(self, case: "TestCase") -> float:
         """Calculate POKB coverage ratio."""
@@ -114,75 +88,15 @@ class ExecutorHandler:
 
         return covered / len(case.test_steps)
 
-    def _run_with_vl(self, case: "TestCase", page, **kwargs) -> "ExecutionResult":
-        """Execute case using VL model for visual understanding."""
+    # ── Hybrid Mode (Recommended) ─────────────────────────
+
+    def _run_hybrid(self, case: "TestCase", page) -> "ExecutionResult":
+        """Execute with POKB-first, VL-fallback strategy."""
         from src.storage.case_model import ExecutionResult, StepResult
 
         steps = case.test_steps if isinstance(case.test_steps, list) else []
         step_results = []
-
-        for step in steps:
-            sn = getattr(step, 'step', 1)
-            action = getattr(step, 'action', '')
-            action_type = getattr(step, 'action_type', '')
-            selector = getattr(step, 'primary_selector', '')
-            data = getattr(step, 'data', '')
-
-            logger.info(f"[VL] Step {sn}: {action[:50]}")
-
-            try:
-                # Try CSS selector first if available
-                if selector and action_type == 'click':
-                    try:
-                        page.click(selector, timeout=3000)
-                        step_results.append(StepResult(step=sn, result="通过"))
-                        logger.info(f"[VL] Step {sn}: CSS click OK")
-                        continue
-                    except:
-                        pass
-
-                if selector and action_type == 'fill':
-                    try:
-                        page.fill(selector, data, timeout=3000)
-                        step_results.append(StepResult(step=sn, result="通过"))
-                        logger.info(f"[VL] Step {sn}: CSS fill OK")
-                        continue
-                    except:
-                        pass
-
-                # Fallback to VL model
-                screenshot_b64 = self._take_screenshot_b64(page)
-                vl_result = self._vl_action(page, action, action_type, screenshot_b64)
-
-                if vl_result["success"]:
-                    step_results.append(StepResult(step=sn, result="通过"))
-                    logger.info(f"[VL] Step {sn}: VL action OK")
-                else:
-                    step_results.append(StepResult(step=sn, result="失败", error=vl_result.get("error", "")))
-                    logger.warning(f"[VL] Step {sn}: VL action failed")
-
-            except Exception as e:
-                step_results.append(StepResult(step=sn, result="失败", error=str(e)[:100]))
-                logger.error(f"[VL] Step {sn}: {e}")
-
-        # Determine overall result
-        passed = sum(1 for s in step_results if s.result == "通过")
-        total = len(step_results)
-        overall = "通过" if passed == total else "失败"
-
-        return ExecutionResult(
-            case_id=case.case_id,
-            result=overall,
-            step_results=step_results,
-            runner_used="vl",
-        )
-
-    def _run_with_pokb(self, case: "TestCase", page, **kwargs) -> "ExecutionResult":
-        """Execute case using POKB CSS selectors."""
-        from src.storage.case_model import ExecutionResult, StepResult
-
-        steps = case.test_steps if isinstance(case.test_steps, list) else []
-        step_results = []
+        vl_calls = 0
 
         for step in steps:
             sn = getattr(step, 'step', 1)
@@ -192,11 +106,81 @@ class ExecutorHandler:
             hint = getattr(step, 'selector_hint', '')
             data = getattr(step, 'data', '')
 
-            # Try to get selector from POKB if not provided
+            logger.info(f"[Hybrid] Step {sn}: {action[:50]}")
+
+            # Get selector from POKB if not provided
             if not selector and hint:
-                pokb_selector = self._pokb.get_selector(element_name=hint)
-                if pokb_selector:
-                    selector = pokb_selector
+                pokb_sel = self._pokb.get_selector(element_name=hint)
+                if pokb_sel:
+                    selector = pokb_sel
+
+            success = False
+            method = ""
+
+            # Level 1: Try POKB CSS selector
+            if selector:
+                success = self._try_css(page, selector, action_type, data)
+                if success:
+                    method = "pokb"
+
+            # Level 2: Try text-based locator
+            if not success:
+                success = self._try_text(page, action, action_type, data)
+                if success:
+                    method = "text"
+
+            # Level 3: VL model fallback
+            if not success and action_type in ('click', 'fill', 'assert', 'verify'):
+                vl_result = self._try_vl(page, action, action_type)
+                success = vl_result.get("success", False)
+                method = "vl"
+                vl_calls += 1
+
+            # Level 4: Simple actions (wait, navigate)
+            if not success and action_type in ('wait', 'navigate'):
+                page.wait_for_timeout(2000)
+                success = True
+                method = "wait"
+
+            # Record result
+            if success:
+                step_results.append(StepResult(step=sn, result="通过"))
+                logger.info(f"[Hybrid] Step {sn}: OK via {method}")
+            else:
+                step_results.append(StepResult(step=sn, result="失败"))
+                logger.warning(f"[Hybrid] Step {sn}: FAILED all methods")
+
+        passed = sum(1 for s in step_results if s.result == "通过")
+        total = len(step_results)
+        overall = "通过" if passed == total else "失败"
+
+        return ExecutionResult(
+            case_id=case.case_id,
+            result=overall,
+            step_results=step_results,
+            runner_used=f"hybrid(vl:{vl_calls})",
+        )
+
+    # ── POKB Only Mode ────────────────────────────────────
+
+    def _run_pokb_only(self, case: "TestCase", page) -> "ExecutionResult":
+        """Execute with POKB selectors only."""
+        from src.storage.case_model import ExecutionResult, StepResult
+
+        steps = case.test_steps if isinstance(case.test_steps, list) else []
+        step_results = []
+
+        for step in steps:
+            sn = getattr(step, 'step', 1)
+            action_type = getattr(step, 'action_type', '')
+            selector = getattr(step, 'primary_selector', '')
+            hint = getattr(step, 'selector_hint', '')
+            data = getattr(step, 'data', '')
+
+            if not selector and hint:
+                pokb_sel = self._pokb.get_selector(element_name=hint)
+                if pokb_sel:
+                    selector = pokb_sel
 
             try:
                 if action_type == 'click' and selector:
@@ -213,48 +197,132 @@ class ExecutorHandler:
                     step_results.append(StepResult(step=sn, result="通过"))
                 else:
                     step_results.append(StepResult(step=sn, result="跳过"))
-
             except Exception as e:
-                step_results.append(StepResult(step=sn, result="失败", error=str(e)[:100]))
+                step_results.append(StepResult(step=sn, result="失败", error=str(e)[:80]))
 
         passed = sum(1 for s in step_results if s.result == "通过")
         total = len(step_results)
         overall = "通过" if passed == total else "失败"
 
         return ExecutionResult(
-            case_id=case.case_id,
-            result=overall,
-            step_results=step_results,
-            runner_used="pokb",
+            case_id=case.case_id, result=overall,
+            step_results=step_results, runner_used="pokb",
         )
 
-    def _take_screenshot_b64(self, page) -> str:
-        """Take screenshot and return base64."""
-        screenshot = page.screenshot()
-        return base64.b64encode(screenshot).decode("utf-8")
+    # ── VL Only Mode ──────────────────────────────────────
 
-    def _vl_action(self, page, action: str, action_type: str,
-                   screenshot_b64: str) -> dict:
-        """Use VL model to understand and execute action."""
+    def _run_vl_only(self, case: "TestCase", page) -> "ExecutionResult":
+        """Execute with VL model only."""
+        from src.storage.case_model import ExecutionResult, StepResult
+
+        steps = case.test_steps if isinstance(case.test_steps, list) else []
+        step_results = []
+
+        for step in steps:
+            sn = getattr(step, 'step', 1)
+            action = getattr(step, 'action', '')
+            action_type = getattr(step, 'action_type', '')
+            data = getattr(step, 'data', '')
+
+            vl_result = self._try_vl(page, action, action_type)
+            if vl_result.get("success"):
+                step_results.append(StepResult(step=sn, result="通过"))
+            else:
+                step_results.append(StepResult(step=sn, result="失败",
+                                               error=vl_result.get("error", "")))
+
+        passed = sum(1 for s in step_results if s.result == "通过")
+        total = len(step_results)
+        overall = "通过" if passed == total else "失败"
+
+        return ExecutionResult(
+            case_id=case.case_id, result=overall,
+            step_results=step_results, runner_used="vl",
+        )
+
+    # ── Execution Helpers ──────────────────────────────────
+
+    def _try_css(self, page, selector: str, action_type: str, data: str) -> bool:
+        """Try executing with CSS selector."""
+        try:
+            if action_type == 'click':
+                page.click(selector, timeout=3000)
+                return True
+            elif action_type == 'fill':
+                page.fill(selector, data, timeout=3000)
+                return True
+            elif action_type in ('assert', 'verify'):
+                page.wait_for_selector(selector, timeout=3000)
+                return True
+        except:
+            pass
+        return False
+
+    def _try_text(self, page, action: str, action_type: str, data: str) -> bool:
+        """Try executing with text-based locator."""
+        try:
+            if action_type == 'click':
+                # Extract clickable text from action
+                text = self._extract_click_text(action)
+                if text:
+                    page.click(f"text={text}", timeout=3000)
+                    return True
+            elif action_type == 'fill':
+                # Try placeholder-based locator
+                if data:
+                    page.fill(f"input", data, timeout=3000)
+                    return True
+        except:
+            pass
+        return False
+
+    def _extract_click_text(self, action: str) -> str:
+        """Extract clickable text from action description."""
+        # Common patterns: "点击XXX按钮", "点击XXX"
+        patterns = [
+            r'点击(.+?)按钮',
+            r'点击(.+)',
+            r'选择(.+)',
+            r'输入(.+)',
+        ]
+        for p in patterns:
+            m = re.search(p, action)
+            if m:
+                return m.group(1).strip()
+        return ""
+
+    def _try_vl(self, page, action: str, action_type: str) -> dict:
+        """Try executing with VL model."""
+        api_key = os.getenv("MIDSCENE_MODEL_API_KEY", "")
+        if not api_key:
+            return {"success": False, "error": "No VL API key"}
+
+        try:
+            screenshot_b64 = base64.b64encode(page.screenshot()).decode("utf-8")
+
+            if action_type in ('click', 'fill'):
+                prompt = f"请找到'{action}'的位置，返回坐标：<point>x y</point>。找不到回答 none。"
+            else:
+                prompt = f"请判断页面是否满足：{action}。回答 true 或 false。"
+
+            response = self._call_vl_api(screenshot_b64, prompt)
+
+            if action_type in ('click', 'fill'):
+                return self._parse_vl_click(page, response, action_type)
+            else:
+                return {"success": "true" in response.lower(), "response": response}
+
+        except Exception as e:
+            return {"success": False, "error": str(e)[:80]}
+
+    def _call_vl_api(self, screenshot_b64: str, prompt: str) -> str:
+        """Call VL model API."""
         from urllib import request as url_request
 
         api_key = os.getenv("MIDSCENE_MODEL_API_KEY", "")
         base_url = os.getenv("MIDSCENE_MODEL_BASE_URL",
                              "https://ark.cn-beijing.volces.com/api/coding/v3")
         model = os.getenv("MIDSCENE_MODEL_NAME", "doubao-seed-2.0-pro")
-
-        if not api_key:
-            return {"success": False, "error": "No VL API key"}
-
-        # Build prompt based on action type
-        if action_type == 'click':
-            prompt = f"请找到页面中'{action}'的位置，返回坐标格式：<point>x y</point>。如果找不到，回答 none。"
-        elif action_type == 'fill':
-            prompt = f"请找到页面中'{action}'对应的输入框位置，返回坐标格式：<point>x y</point>。如果找不到，回答 none。"
-        elif action_type in ('assert', 'verify'):
-            prompt = f"请判断页面是否满足：{action}。回答 true 或 false。"
-        else:
-            prompt = f"请描述页面当前状态，与'{action}'是否相关。"
 
         payload = {
             "model": model,
@@ -269,32 +337,20 @@ class ExecutorHandler:
             "temperature": 0.1,
         }
 
-        try:
-            req = url_request.Request(
-                f"{base_url}/chat/completions",
-                data=json.dumps(payload).encode("utf-8"),
-                headers={"Content-Type": "application/json",
-                         "Authorization": f"Bearer {api_key}"},
-                method="POST",
-            )
+        req = url_request.Request(
+            f"{base_url}/chat/completions",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json",
+                     "Authorization": f"Bearer {api_key}"},
+            method="POST",
+        )
 
-            with url_request.urlopen(req, timeout=30) as resp:
-                body = json.loads(resp.read().decode("utf-8"))
-                response = body["choices"][0]["message"]["content"]
-
-            # Parse response
-            if action_type in ('click', 'fill'):
-                return self._parse_vl_click(page, response, action_type)
-            else:
-                passed = "true" in response.lower()
-                return {"success": passed, "response": response}
-
-        except Exception as e:
-            return {"success": False, "error": str(e)[:100]}
+        with url_request.urlopen(req, timeout=60) as resp:
+            body = json.loads(resp.read().decode("utf-8"))
+            return body["choices"][0]["message"]["content"]
 
     def _parse_vl_click(self, page, response: str, action_type: str) -> dict:
         """Parse VL response and execute click/fill."""
-        # Try to extract coordinates
         coord_match = re.search(r'<point>\s*(\d+)\s+(\d+)\s*</point>', response)
         if not coord_match:
             coord_match = re.search(r'(\d+)\s*[,，]\s*(\d+)', response)
@@ -308,4 +364,4 @@ class ExecutorHandler:
                 page.keyboard.type("test")
             return {"success": True, "x": x, "y": y}
 
-        return {"success": False, "error": f"No coordinates in response: {response[:50]}"}
+        return {"success": False, "error": f"No coords: {response[:40]}"}
