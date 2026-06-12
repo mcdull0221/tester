@@ -95,73 +95,72 @@ def main():
     from src.agents.test_agent import TestAgent
     from unittest.mock import MagicMock
 
-    # Create temp database
-    with tempfile.TemporaryDirectory() as tmpdir:
-        db_path = os.path.join(tmpdir, "test.db")
+    # Use fixed database path (avoid temp dir cleanup issues on Windows)
+    db_path = str(PROJECT_ROOT / "data" / "agent_e2e_test.db")
 
-        # Initialize stores
-        exploration_store = ExplorationStore(db_path=db_path)
-        assertion_store = AssertionStore(db_path=db_path)
-        learning_store = LearningStore(db_path=db_path)
+    # Initialize stores
+    exploration_store = ExplorationStore(db_path=db_path)
+    assertion_store = AssertionStore(db_path=db_path)
+    learning_store = LearningStore(db_path=db_path)
 
-        # Initialize TestAgent
-        agent = TestAgent(
-            case_store=MagicMock(),
-            pokb=MagicMock(),
-            rag_engine=MagicMock(),
-            execution_store=MagicMock(),
-            exploration_store=exploration_store,
-            assertion_store=assertion_store,
-            learning_store=learning_store,
-        )
+    # Initialize TestAgent
+    agent = TestAgent(
+        case_store=MagicMock(),
+        pokb=MagicMock(),
+        rag_engine=MagicMock(),
+        execution_store=MagicMock(),
+        exploration_store=exploration_store,
+        assertion_store=assertion_store,
+        learning_store=learning_store,
+    )
 
-        # Run exploration on TianXuan device center
-        target_url = "https://app.example.com/#/device"
-        module_name = "设备中心"
+    # Run exploration on TianXuan device center
+    target_url = "https://app.example.com/#/device"
+    module_name = "设备中心"
 
-        print(f"  Target: {target_url}")
-        print(f"  Module: {module_name}")
+    print(f"  Target: {target_url}")
+    print(f"  Module: {module_name}")
 
-        result = agent.execute_mode(
-            "explore",
-            url=target_url,
-            module_name=module_name,
-            max_depth=1,
-        )
+    result = agent.execute_mode(
+        "explore",
+        url=target_url,
+        module_name=module_name,
+        max_depth=1,
+    )
 
-        # Step 3: Display results
-        print("\n[Step 3] Exploration Results:")
-        print("-" * 40)
-        print(f"  Report ID: {result['report_id']}")
-        print(f"  Module: {result['module_name']}")
-        print(f"  URL: {result['url']}")
-        print(f"  Pages visited: {result['pages_visited']}")
-        print(f"  Test points: {len(result['test_points'])}")
-        print(f"  Suggested cases: {len(result['suggested_cases'])}")
-        print(f"  POKB updates: {len(result['pokb_updates'])}")
+    # Step 3: Display results
+    print("\n[Step 3] Exploration Results:")
+    print("-" * 40)
+    print(f"  Report ID: {result['report_id']}")
+    print(f"  Module: {result['module_name']}")
+    print(f"  URL: {result['url']}")
+    print(f"  Pages visited: {result['pages_visited']}")
+    print(f"  Test points: {len(result['test_points'])}")
+    print(f"  Suggested cases: {len(result['suggested_cases'])}")
+    print(f"  POKB updates: {len(result['pokb_updates'])}")
 
-        if result.get('page_graph'):
-            print(f"\n  Page graph:")
-            for source, targets in result['page_graph'].items():
-                for t in targets:
-                    print(f"    {source} → {t['target']} ({t['action']})")
+    if result.get('page_graph'):
+        print(f"\n  Page graph:")
+        for source, targets in result['page_graph'].items():
+            for t in targets:
+                print(f"    {source} -> {t['target']} ({t['action']})")
 
-        if result.get('pokb_updates'):
-            print(f"\n  POKB updates needed:")
-            for update in result['pokb_updates'][:5]:
-                print(f"    - {update['action']}: {update['element_name']}")
+    if result.get('pokb_updates'):
+        print(f"\n  POKB updates needed:")
+        for update in result['pokb_updates'][:5]:
+            print(f"    - {update['action']}: {update['element_name']}")
 
-        # Verify report was saved
-        report = exploration_store.get(result['report_id'])
-        if report:
-            print(f"\n  Report verified in database: ✅")
-        else:
-            print(f"\n  Report NOT found in database: ❌")
+    # Verify report was saved
+    report = exploration_store.get(result['report_id'])
+    if report:
+        print(f"\n  Report verified in database: OK")
+    else:
+        print(f"\n  Report NOT found in database: FAILED")
 
-        # Cleanup
-        exploration_store.close()
-        assertion_store.close()
-        learning_store.close()
+    # Cleanup
+    exploration_store.close()
+    assertion_store.close()
+    learning_store.close()
 
     print("\n" + "=" * 60)
     print("E2E Verification Complete!")
