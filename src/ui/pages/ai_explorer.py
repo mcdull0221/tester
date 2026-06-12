@@ -384,6 +384,15 @@ def _display_results(result: dict):
                 test_item = case.get("test_item", "")
                 st.markdown(f"- **[{priority}]** {test_item}")
 
+            # Save to cases button
+            if st.button("💾 保存到用例库", key="save_suggested_cases"):
+                saved = _save_suggested_cases(
+                    result["suggested_cases"],
+                    result.get("module_name", "")
+                )
+                st.success(f"已保存 {len(saved)} 条用例到用例库")
+                st.rerun()
+
 
 def _display_report_detail(report: dict):
     """Display detailed report information."""
@@ -420,3 +429,84 @@ def _load_reports() -> list:
     except Exception as e:
         st.warning(f"加载报告失败: {e}")
         return []
+
+
+def _save_suggested_cases(suggested_cases: list, module_name: str) -> list:
+    """Save suggested cases to CaseStore with LLM refinement."""
+    from src.storage.case_store import CaseStore
+    from src.storage.case_model import TestCase, TestStep
+    from src.ai.llm_client import LLMClient
+
+    db_path = str(PROJECT_ROOT / "data" / "platform.db")
+    case_store = CaseStore(db_path=db_path)
+    llm = LLMClient()
+
+    saved_ids = []
+    for case_data in suggested_cases:
+        try:
+            # Use LLM to expand the simple test point into detailed steps
+            system = """你是一位测试工程师。请将简单的测试点扩展为3-5个具体操作步骤。
+输出 JSON 格式：
+{
+    "preconditions": "详细前置条件",
+    "test_steps": [
+        {"step": 1, "action": "操作描述", "action_type": "click/fill/wait/assert", "data": "测试数据"}
+    ],
+    "expected_result": "详细预期结果"
+}"""
+
+            user = f"""测试点: {case_data.get('test_item', '')}
+模块: {module_name}
+优先级: {case_data.get('priority', 'P2')}
+简单预期: {case_data.get('expected_result', '')}
+
+请生成3-5个具体操作步骤。"""
+
+            response = llm.chat(system=system, user=user, temperature=0.3, max_tokens=1024)
+
+            # Parse LLM response
+            try:
+                refined = json.loads(response)
+            except:
+                import re
+                match = re.search(r'\{[\s\S]*\}', response)
+                refined = json.loads(match.group(0)) if match else {}
+
+            # Build steps
+            steps = []
+            for s in refined.get("test_steps", []):
+                steps.append(TestStep(
+                    step=s.get("step", 1),
+                    action=s.get("action", ""),
+                    data=s.get("data", ""),
+                    expected=s.get("expected", ""),
+                    action_type=s.get("action_type", ""),
+                ))
+
+            if not steps:
+                # Fallback: use the original test_item as single step
+                steps = [TestStep(step=1, action=case_data.get("test_item", ""))]
+
+            # Create TestCase
+            case = TestCase(
+                sub_function=case_data.get("sub_function", ""),
+                test_item=case_data.get("test_item", ""),
+                priority=case_data.get("priority", "P2"),
+                preconditions=refined.get("preconditions", f"已登录系统，已进入{module_name}页面"),
+                test_steps=steps,
+                expected_result=refined.get("expected_result", case_data.get("expected_result", "")),
+                module_path=module_name,
+                case_type="功能测试",
+                source_type="AI探索生成",
+                review_status="待评审",
+            )
+
+            case_id = case_store.insert(case)
+            saved_ids.append(case_id)
+
+        except Exception as e:
+            st.warning(f"保存用例失败: {e}")
+            continue
+
+    case_store.close()
+    return saved_ids

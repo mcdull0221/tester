@@ -87,9 +87,9 @@ class ExplorerHandler:
             pokb_updates=json.dumps(pokb_updates, ensure_ascii=False),
         )
 
-        # Auto-save suggested cases to CaseStore
-        saved_cases = self._save_cases_to_store(suggested_cases, module_name)
-        logger.info(f"[Explorer] Saved {len(saved_cases)} cases to CaseStore")
+        # Note: suggested_cases are NOT auto-saved to CaseStore
+        # User should review and save them manually via UI
+        # This ensures only refined, executable cases enter the case store
 
         return {
             "report_id": report_id,
@@ -98,7 +98,6 @@ class ExplorerHandler:
             "pages_visited": len(set(self._context.page_graph.keys())) + 1,
             "test_points": test_points,
             "suggested_cases": suggested_cases,
-            "saved_cases": saved_cases,
             "pokb_updates": pokb_updates,
             "page_graph": page_graph,
         }
