@@ -1,15 +1,18 @@
-"""AI Explorer page — autonomous page exploration and test point discovery.
+"""AI Explorer page — exploration, execution, and history.
 
-Connects to real TestAgent for exploration and displays results from database.
+Features:
+- Explore pages and discover test points
+- Execute test cases with POKB + VL hybrid mode
+- View exploration history and statistics
 """
 from __future__ import annotations
 import streamlit as st
 import json
 import os
 import sys
+import time
 from pathlib import Path
 
-# Add project root to path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
@@ -17,16 +20,19 @@ sys.path.insert(0, str(PROJECT_ROOT))
 def show():
     """Render the AI Explorer page."""
     st.title("🤖 AI 探索")
-    st.caption("自主探索页面功能，发现测试点，生成测试用例")
+    st.caption("自主探索页面、发现测试点、混合执行测试用例")
 
-    # Load existing reports
     reports = _load_reports()
 
-    # Tabs
-    tab_explore, tab_history, tab_stats = st.tabs(["🔍 探索新页面", "📋 历史报告", "📊 统计概览"])
+    tab_explore, tab_execute, tab_history, tab_stats = st.tabs([
+        "🔍 探索新页面", "▶️ 混合执行", "📋 历史报告", "📊 统计概览"
+    ])
 
     with tab_explore:
         _show_explore_tab()
+
+    with tab_execute:
+        _show_execute_tab()
 
     with tab_history:
         _show_history_tab(reports)
@@ -36,7 +42,7 @@ def show():
 
 
 def _show_explore_tab():
-    """Show the exploration configuration and execution."""
+    """Show exploration configuration."""
     st.subheader("探索配置")
 
     with st.form("explore_form"):
@@ -54,27 +60,194 @@ def _show_explore_tab():
             )
         with col2:
             max_depth = st.slider("探索深度", 1, 5, 1)
-            assertion_level = st.selectbox(
-                "断言级别",
-                ["basic", "semantic", "regression"],
+            runner_mode = st.selectbox(
+                "执行模式",
+                ["hybrid", "pokb", "vl"],
                 index=0,
-                help="basic: DOM检查; semantic: VL语义; regression: 截图对比"
+                help="hybrid: POKB+VL混合; pokb: 纯CSS; vl: 纯视觉"
             )
 
         submitted = st.form_submit_button("🔍 开始探索", type="primary")
 
     if submitted:
         with st.spinner("探索中... 预计需要 1-2 分钟"):
-            result = _run_exploration(
-                url=url,
-                module_name=module_name,
-                max_depth=max_depth,
-            )
+            result = _run_exploration(url=url, module_name=module_name, max_depth=max_depth)
             st.session_state["exploration_result"] = result
 
-    # Display results
     if "exploration_result" in st.session_state:
         _display_results(st.session_state["exploration_result"])
+
+
+def _show_execute_tab():
+    """Show hybrid execution interface."""
+    st.subheader("混合执行测试用例")
+    st.caption("POKB 优先 → 文本定位 → VL 模型回退")
+
+    # Load cases from database
+    cases = _load_cases()
+
+    if not cases:
+        st.info("暂无测试用例。请先在探索页面生成用例，或手动导入。")
+        return
+
+    # Select cases to execute
+    st.markdown("### 选择要执行的用例")
+
+    case_options = [
+        f"{c.case_id} | [{c.priority}] {c.test_item[:40]}"
+        for c in cases
+    ]
+
+    selected_indices = st.multiselect(
+        "选择用例",
+        range(len(case_options)),
+        format_func=lambda i: case_options[i],
+        key="execute_cases"
+    )
+
+    if not selected_indices:
+        st.info("请选择要执行的用例")
+        return
+
+    # Execution config
+    col1, col2 = st.columns(2)
+    with col1:
+        target_url = st.text_input(
+            "目标 URL",
+            value="https://app.example.com/#/device/list/iot",
+            help="测试执行的目标页面"
+        )
+    with col2:
+        runner_mode = st.selectbox(
+            "执行模式",
+            ["hybrid", "pokb", "vl"],
+            index=0,
+            help="hybrid: 推荐; pokb: 快速; vl: 精准"
+        )
+
+    # Execute button
+    if st.button("▶️ 开始执行", type="primary"):
+        selected_cases = [cases[i] for i in selected_indices]
+        _execute_cases(selected_cases, target_url, runner_mode)
+
+
+def _execute_cases(cases, target_url, runner_mode):
+    """Execute selected test cases with hybrid mode."""
+    from src.storage.case_store import CaseStore
+    from src.agents.executor_handler import ExecutorHandler
+    from src.drivers.pokb import PageObjectKB
+    from src.storage.execution_store import ExecutionStore
+    from unittest.mock import MagicMock
+    from playwright.sync_api import sync_playwright
+
+    db_path = str(PROJECT_ROOT / "data" / "platform.db")
+
+    # Initialize stores
+    case_store = CaseStore(db_path=db_path)
+    execution_store = ExecutionStore(db_path=db_path)
+    pokb = PageObjectKB(db_path="data/pokb.db")
+
+    executor = ExecutorHandler(
+        agent=MagicMock(),
+        case_store=case_store,
+        pokb=pokb,
+        execution_store=execution_store,
+    )
+
+    # Launch browser
+    progress_bar = st.progress(0)
+    status_text = st.empty()
+    results_container = st.container()
+
+    pw = sync_playwright().start()
+    browser = pw.chromium.launch(headless=False)
+
+    auth_path = PROJECT_ROOT / "data" / "auth_state.json"
+    ctx_kw = {"viewport": {"width": 1920, "height": 1080}}
+    if auth_path.exists():
+        try:
+            ctx_kw["storage_state"] = json.loads(auth_path.read_text("utf-8"))
+        except:
+            pass
+
+    context = browser.new_context(**ctx_kw)
+    page = context.new_page()
+
+    # Navigate to target
+    status_text.text("正在打开目标页面...")
+    page.goto(target_url, wait_until="load", timeout=30000)
+    page.wait_for_timeout(3000)
+
+    # Check login
+    if '/auth/login' in page.url:
+        st.warning("需要登录。请在弹出的浏览器中完成登录，然后点击继续。")
+        time.sleep(30)
+        page.goto(target_url, wait_until="load", timeout=30000)
+        page.wait_for_timeout(3000)
+
+    # Execute cases
+    results = []
+    for i, case in enumerate(cases):
+        progress = (i + 1) / len(cases)
+        progress_bar.progress(progress)
+        status_text.text(f"执行中: [{i+1}/{len(cases)}] {case.test_item[:40]}")
+
+        # Navigate to page
+        try:
+            page.goto(target_url, wait_until="load", timeout=15000)
+            page.wait_for_timeout(2000)
+        except:
+            pass
+
+        # Execute
+        exec_result = executor.execute(case, runner_mode=runner_mode, page=page)
+        result = exec_result["result"]
+
+        results.append({
+            "case_id": case.case_id,
+            "test_item": case.test_item,
+            "priority": case.priority,
+            "result": result.result,
+            "runner": result.runner_used,
+            "steps": len(result.step_results),
+            "passed": sum(1 for s in result.step_results if s.result == "通过"),
+        })
+
+    # Cleanup
+    browser.close()
+    pw.stop()
+    case_store.close()
+    execution_store.close()
+    pokb.close()
+
+    progress_bar.progress(1.0)
+    status_text.text("执行完成!")
+
+    # Display results
+    with results_container:
+        st.subheader("执行结果")
+
+        passed = sum(1 for r in results if r["result"] == "通过")
+        failed = sum(1 for r in results if r["result"] == "失败")
+        total = len(results)
+
+        col1, col2, col3, col4 = st.columns(4)
+        col1.metric("总用例", total)
+        col2.metric("通过", passed)
+        col3.metric("失败", failed)
+        col4.metric("通过率", f"{passed/total*100:.0f}%" if total > 0 else "0%")
+
+        # Results table
+        for r in results:
+            status = "✅" if r["result"] == "通过" else "❌"
+            st.markdown(
+                f"{status} **{r['case_id']}** | {r['test_item'][:30]} | "
+                f"{r['passed']}/{r['steps']} steps | {r['runner']}"
+            )
+
+    # Save results
+    out = PROJECT_ROOT / "data" / "ui_execution_results.json"
+    out.write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 def _show_history_tab(reports: list):
@@ -85,7 +258,6 @@ def _show_history_tab(reports: list):
         st.info("暂无探索记录")
         return
 
-    # Report selector
     report_options = [
         f"#{r['id']} - {r['module_name']} ({r['created_at'][:10]})"
         for r in reports
@@ -97,8 +269,7 @@ def _show_history_tab(reports: list):
     )
 
     if selected_idx is not None:
-        report = reports[selected_idx]
-        _display_report_detail(report)
+        _display_report_detail(reports[selected_idx])
 
 
 def _show_stats_tab(reports: list):
@@ -109,7 +280,6 @@ def _show_stats_tab(reports: list):
         st.info("暂无探索数据")
         return
 
-    # Calculate stats
     total_reports = len(reports)
     total_test_points = 0
     total_cases = 0
@@ -125,46 +295,20 @@ def _show_stats_tab(reports: list):
         except:
             pass
 
-    # Display metrics
     col1, col2, col3, col4 = st.columns(4)
     col1.metric("探索报告", total_reports)
     col2.metric("覆盖模块", len(modules))
     col3.metric("测试点总数", total_test_points)
     col4.metric("建议用例总数", total_cases)
 
-    # Module breakdown
-    st.subheader("按模块统计")
-    module_stats = {}
-    for r in reports:
-        mod = r["module_name"]
-        if mod not in module_stats:
-            module_stats[mod] = {"reports": 0, "test_points": 0, "cases": 0}
-        module_stats[mod]["reports"] += 1
-        try:
-            tp = json.loads(r.get("test_points", "[]"))
-            sc = json.loads(r.get("suggested_cases", "[]"))
-            module_stats[mod]["test_points"] += len(tp)
-            module_stats[mod]["cases"] += len(sc)
-        except:
-            pass
-
-    for mod, stats in module_stats.items():
-        with st.expander(f"{mod} ({stats['reports']} 报告)"):
-            col1, col2, col3 = st.columns(3)
-            col1.metric("测试点", stats["test_points"])
-            col2.metric("建议用例", stats["cases"])
-            col3.metric("报告数", stats["reports"])
-
 
 def _run_exploration(url: str, module_name: str, max_depth: int) -> dict:
-    """Run exploration using real TestAgent."""
+    """Run exploration using TestAgent."""
     try:
-        # Import and initialize TestAgent
         from src.storage.exploration_store import ExplorationStore
         from src.storage.assertion_store import AssertionStore
         from src.storage.learning_store import LearningStore
         from src.agents.test_agent import TestAgent
-        from src.ai.llm_client import LLMClient
         from unittest.mock import MagicMock
 
         db_path = str(PROJECT_ROOT / "data" / "platform.db")
@@ -182,15 +326,8 @@ def _run_exploration(url: str, module_name: str, max_depth: int) -> dict:
             learning_store=learning_store,
         )
 
-        # Run exploration
-        result = agent.execute_mode(
-            "explore",
-            url=url,
-            module_name=module_name,
-            max_depth=max_depth,
-        )
+        result = agent.execute_mode("explore", url=url, module_name=module_name, max_depth=max_depth)
 
-        # Cleanup
         exploration_store.close()
         assertion_store.close()
         learning_store.close()
@@ -199,16 +336,23 @@ def _run_exploration(url: str, module_name: str, max_depth: int) -> dict:
 
     except Exception as e:
         st.error(f"探索失败: {e}")
-        return {
-            "module_name": module_name,
-            "url": url,
-            "pages_visited": 0,
-            "test_points": [],
-            "suggested_cases": [],
-            "pokb_updates": [],
-            "page_graph": {},
-            "error": str(e),
-        }
+        return {"module_name": module_name, "url": url, "pages_visited": 0,
+                "test_points": [], "suggested_cases": [], "pokb_updates": [],
+                "page_graph": {}, "error": str(e)}
+
+
+def _load_cases():
+    """Load test cases from database."""
+    try:
+        from src.storage.case_store import CaseStore
+        db_path = str(PROJECT_ROOT / "data" / "platform.db")
+        store = CaseStore(db_path=db_path)
+        cases = store.list_all(limit=100)
+        store.close()
+        return cases
+    except Exception as e:
+        st.warning(f"加载用例失败: {e}")
+        return []
 
 
 def _display_results(result: dict):
@@ -220,46 +364,25 @@ def _display_results(result: dict):
         st.error(f"探索出错: {result['error']}")
         return
 
-    # Overview metrics
     col1, col2, col3, col4 = st.columns(4)
     col1.metric("发现页面", result.get("pages_visited", 0))
     col2.metric("测试点", len(result.get("test_points", [])))
     col3.metric("建议用例", len(result.get("suggested_cases", [])))
     col4.metric("POKB更新", len(result.get("pokb_updates", [])))
 
-    # Test points
     if result.get("test_points"):
         with st.expander(f"📋 测试点 ({len(result['test_points'])})", expanded=True):
             for i, tp in enumerate(result["test_points"][:20], 1):
                 priority = tp.get("priority_hint", "P2")
                 desc = tp.get("description", "")
-                dimension = tp.get("dimension", "")
                 st.markdown(f"**{i}. [{priority}]** {desc}")
-                if dimension:
-                    st.caption(f"维度: {dimension}")
 
-    # Suggested cases
     if result.get("suggested_cases"):
         with st.expander(f"📝 建议用例 ({len(result['suggested_cases'])})"):
             for case in result["suggested_cases"][:20]:
                 priority = case.get("priority", "P2")
                 test_item = case.get("test_item", "")
                 st.markdown(f"- **[{priority}]** {test_item}")
-
-    # POKB updates
-    if result.get("pokb_updates"):
-        with st.expander(f"🔧 POKB 更新建议 ({len(result['pokb_updates'])})"):
-            for update in result["pokb_updates"][:10]:
-                action = update.get("action", "")
-                elem = update.get("element_name", "")
-                st.markdown(f"- **{action}**: {elem}")
-
-    # Page graph
-    if result.get("page_graph"):
-        with st.expander("🗺️ 页面跳转图"):
-            for source, targets in result["page_graph"].items():
-                for t in targets:
-                    st.markdown(f"- {source} → **{t['target']}** ({t['action']})")
 
 
 def _display_report_detail(report: dict):
@@ -273,7 +396,6 @@ def _display_report_detail(report: dict):
     with col2:
         st.markdown(f"**创建时间**: {report['created_at']}")
 
-    # Parse and display test points
     try:
         test_points = json.loads(report.get("test_points", "[]"))
         if test_points:
@@ -285,24 +407,11 @@ def _display_report_detail(report: dict):
     except:
         pass
 
-    # Parse and display suggested cases
-    try:
-        suggested_cases = json.loads(report.get("suggested_cases", "[]"))
-        if suggested_cases:
-            st.subheader(f"建议用例 ({len(suggested_cases)})")
-            for case in suggested_cases[:20]:
-                priority = case.get("priority", "P2")
-                test_item = case.get("test_item", "")
-                st.markdown(f"- **[{priority}]** {test_item}")
-    except:
-        pass
-
 
 def _load_reports() -> list:
     """Load exploration reports from database."""
     try:
         from src.storage.exploration_store import ExplorationStore
-
         db_path = str(PROJECT_ROOT / "data" / "platform.db")
         store = ExplorationStore(db_path=db_path)
         reports = store.list_recent(limit=50)
