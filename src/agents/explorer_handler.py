@@ -87,6 +87,10 @@ class ExplorerHandler:
             pokb_updates=json.dumps(pokb_updates, ensure_ascii=False),
         )
 
+        # Auto-save suggested cases to CaseStore
+        saved_cases = self._save_cases_to_store(suggested_cases, module_name)
+        logger.info(f"[Explorer] Saved {len(saved_cases)} cases to CaseStore")
+
         return {
             "report_id": report_id,
             "module_name": module_name,
@@ -94,6 +98,7 @@ class ExplorerHandler:
             "pages_visited": len(set(self._context.page_graph.keys())) + 1,
             "test_points": test_points,
             "suggested_cases": suggested_cases,
+            "saved_cases": saved_cases,
             "pokb_updates": pokb_updates,
             "page_graph": page_graph,
         }
@@ -489,3 +494,66 @@ class ExplorerHandler:
         except Exception as e:
             logger.warning(f"[Explorer] Element extraction failed: {e}")
             return []
+
+    def _save_cases_to_store(self, suggested_cases: list[dict],
+                             module_name: str) -> list[str]:
+        """Save suggested cases to CaseStore.
+
+        Args:
+            suggested_cases: List of case dicts from exploration
+            module_name: Module name
+
+        Returns:
+            List of saved case IDs
+        """
+        from src.storage.case_store import CaseStore
+        from src.storage.case_model import TestCase, TestStep
+        from pathlib import Path
+
+        db_path = str(Path(__file__).parent.parent.parent / "data" / "platform.db")
+        case_store = CaseStore(db_path=db_path)
+
+        saved_ids = []
+        for case_data in suggested_cases:
+            try:
+                # Build test steps
+                steps = [
+                    TestStep(
+                        step=1,
+                        action=case_data.get("test_item", ""),
+                        data="",
+                        expected=case_data.get("expected_result", ""),
+                        selector_hint="",
+                        primary_selector="",
+                        fallback_selectors="",
+                        element_type="",
+                        action_type="",
+                    )
+                ]
+
+                # Create TestCase
+                case = TestCase(
+                    sub_function=case_data.get("sub_function", ""),
+                    test_item=case_data.get("test_item", ""),
+                    priority=case_data.get("priority", "P2"),
+                    preconditions=case_data.get("preconditions", f"已登录系统，已进入{module_name}页面"),
+                    test_steps=steps,
+                    expected_result=case_data.get("expected_result", ""),
+                    module_path=module_name,
+                    case_type="功能测试",
+                    source_type="AI探索生成",
+                    review_status="待评审",
+                    scenario_type=case_data.get("scenario_type", ""),
+                    remark=f"Auto-generated from exploration",
+                )
+
+                case_id = case_store.insert(case)
+                saved_ids.append(case_id)
+                logger.info(f"[Explorer] Saved case: {case_id}")
+
+            except Exception as e:
+                logger.error(f"[Explorer] Failed to save case: {e}")
+                continue
+
+        case_store.close()
+        return saved_ids
