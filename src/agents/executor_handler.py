@@ -46,24 +46,7 @@ class ExecutorHandler:
 
     def execute(self, case: "TestCase", runner_mode: str = "hybrid",
                 headed: bool = False, page=None, **kwargs) -> dict:
-        """Execute a test case using hybrid strategy.
-
-        Args:
-            case: TestCase to execute
-            runner_mode: "pokb" | "vl" | "hybrid"
-            headed: Whether to show browser window
-            page: Playwright page
-
-        Returns:
-            Execution result dict
-        """
-        # Check authentication first
-        if page:
-            auth_ok = self._check_auth(page)
-            if not auth_ok:
-                logger.warning("[Executor] Authentication failed, attempting login...")
-                self._handle_login(page)
-
+        """Execute a test case using hybrid strategy."""
         page_url = page.url if page else ""
         coverage = self.calculate_coverage(case, page_url)
         logger.info(f"[Executor] POKB coverage: {coverage:.0%}")
@@ -102,64 +85,6 @@ class ExecutorHandler:
                     pass
 
         return covered / len(case.test_steps)
-
-    # ── Authentication ──────────────────────────────────────
-
-    def _check_auth(self, page) -> bool:
-        """Check if current page requires authentication."""
-        current_url = page.url
-        if '/auth/login' in current_url or '/auth/qrcode-login' in current_url:
-            return False
-
-        # Also check using LoginManager if available
-        try:
-            from src.drivers.login_manager import LoginManager
-            login_mgr = LoginManager(
-                base_url=page.url,
-                storage_path="data/auth_state.json"
-            )
-            if login_mgr.is_configured() and not login_mgr.is_authenticated():
-                return False
-        except:
-            pass
-
-        return True
-
-    def _handle_login(self, page):
-        """Handle login by waiting for user or redirecting to login page."""
-        import time
-
-        current_url = page.url
-        if '/auth/login' not in current_url and '/auth/qrcode-login' not in current_url:
-            # Navigate to login page
-            base_url = page.url.split('#')[0] if '#' in page.url else page.url
-            login_url = f"{base_url}/#/auth/login"
-            page.goto(login_url, wait_until="load", timeout=15000)
-            page.wait_for_timeout(2000)
-
-        logger.info("[Executor] Waiting for user to login (60 seconds)...")
-        start_time = time.time()
-        while time.time() - start_time < 60:
-            current_url = page.url
-            if '/auth/login' not in current_url and '/auth/qrcode-login' not in current_url:
-                logger.info("[Executor] Login detected!")
-                # Save auth state
-                try:
-                    from pathlib import Path
-                    auth_path = Path("data/auth_state.json")
-                    context = page.context
-                    storage_state = context.storage_state()
-                    auth_path.write_text(
-                        json.dumps(storage_state, ensure_ascii=False, indent=2),
-                        encoding="utf-8"
-                    )
-                except:
-                    pass
-                return True
-            time.sleep(2)
-
-        logger.warning("[Executor] Login timeout")
-        return False
 
     # ── Hybrid Mode (Recommended) ─────────────────────────
 
