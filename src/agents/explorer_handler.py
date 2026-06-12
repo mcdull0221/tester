@@ -67,13 +67,22 @@ class ExplorerHandler:
         test_points = self._design_test_points(module_name, elements)
         logger.info(f"[Explorer] Designed {len(test_points)} test points")
 
-        # Step 4: Deep exploration (recursive)
+        # Step 4: Design scenarios (continuous flows with assertions)
+        scenarios = self._design_scenarios(
+            module_name=module_name,
+            url=url,
+            page_title=page_state.title,
+            elements=elements,
+        )
+        logger.info(f"[Explorer] Designed {len(scenarios)} scenarios")
+
+        # Step 5: Deep exploration (recursive)
         page_graph = self._explore_recursive(url, module_name, max_depth, 0)
 
-        # Step 5: Build suggested cases
-        suggested_cases = self._build_suggested_cases(test_points, module_name)
+        # Step 6: Build suggested cases from scenarios
+        suggested_cases = self._build_suggested_cases_from_scenarios(scenarios, module_name)
 
-        # Step 6: Build POKB update suggestions
+        # Step 7: Build POKB update suggestions
         pokb_updates = self._suggest_pokb_updates(elements, url)
 
         # Save report
@@ -87,16 +96,13 @@ class ExplorerHandler:
             pokb_updates=json.dumps(pokb_updates, ensure_ascii=False),
         )
 
-        # Note: suggested_cases are NOT auto-saved to CaseStore
-        # User should review and save them manually via UI
-        # This ensures only refined, executable cases enter the case store
-
         return {
             "report_id": report_id,
             "module_name": module_name,
             "url": url,
             "pages_visited": len(set(self._context.page_graph.keys())) + 1,
             "test_points": test_points,
+            "scenarios": scenarios,
             "suggested_cases": suggested_cases,
             "pokb_updates": pokb_updates,
             "page_graph": page_graph,
@@ -354,6 +360,65 @@ class ExplorerHandler:
             logger.error(f"[Explorer] LLM test point design failed: {e}")
             return []
 
+    def _design_scenarios(self, module_name: str, url: str,
+                          page_title: str, elements: list[dict]) -> list[dict]:
+        """Design scenario-based test cases using LLM.
+
+        Each scenario is a continuous flow of 5-10 steps with assertions.
+
+        Returns:
+            List of scenario dicts with steps
+        """
+        import yaml
+        from pathlib import Path
+        from src.ai.llm_client import LLMClient
+
+        # Load scenario generation template
+        template_path = Path(__file__).parent.parent.parent / "prompts" / "scenario_generation.yaml"
+        if not template_path.exists():
+            logger.warning(f"[Explorer] Scenario template not found: {template_path}")
+            return []
+
+        with open(template_path, 'r', encoding='utf-8') as f:
+            template = yaml.safe_load(f)
+
+        system = template.get("system", "")
+        user_template = template.get("user_prompt_template", "")
+
+        # Build element description
+        elements_list = "\n".join([
+            f"- {e['name']} ({e['type']})" for e in elements[:30]
+        ])
+
+        # Build user prompt
+        user_prompt = user_template.format(
+            module_name=module_name,
+            url=url,
+            page_title=page_title,
+            elements_list=elements_list,
+        )
+
+        # Call LLM
+        try:
+            llm = LLMClient()
+            response = llm.chat(
+                system=system,
+                user=user_prompt,
+                temperature=0.3,
+                max_tokens=8192,
+            )
+
+            # Parse response
+            parsed = self._parse_llm_response(response)
+            scenarios = parsed.get("scenarios", [])
+
+            logger.info(f"[Explorer] LLM designed {len(scenarios)} scenarios")
+            return scenarios
+
+        except Exception as e:
+            logger.error(f"[Explorer] LLM scenario design failed: {e}")
+            return []
+
     def _parse_llm_response(self, response: str) -> dict:
         """Parse LLM JSON response, handling common formatting issues."""
         import json
@@ -407,6 +472,39 @@ class ExplorerHandler:
                 "module_path": module_name,
                 "scenario_type": tp.get("scenario_type", ""),
                 "remark": f"Test Point: {tp.get('id', '')}",
+            }
+            cases.append(case)
+        return cases
+
+    def _build_suggested_cases_from_scenarios(self, scenarios: list[dict],
+                                               module_name: str) -> list[dict]:
+        """Build suggested test cases from scenarios.
+
+        Each scenario becomes a test case with multiple steps.
+        """
+        cases = []
+        for scenario in scenarios:
+            steps = []
+            for s in scenario.get("steps", []):
+                steps.append({
+                    "step": s.get("step", 1),
+                    "action": s.get("action", ""),
+                    "action_type": s.get("action_type", ""),
+                    "target": s.get("target", ""),
+                    "data": s.get("data", ""),
+                    "expected": s.get("expected", ""),
+                })
+
+            case = {
+                "sub_function": scenario.get("name", ""),
+                "test_item": scenario.get("name", ""),
+                "priority": scenario.get("priority", "P2"),
+                "preconditions": scenario.get("preconditions", f"已登录系统，已进入{module_name}页面"),
+                "test_steps": steps,
+                "expected_result": scenario.get("expected_result", ""),
+                "module_path": module_name,
+                "scenario_type": "scenario",
+                "remark": scenario.get("description", ""),
             }
             cases.append(case)
         return cases
