@@ -85,8 +85,8 @@ def main():
     browser.close()
     pw.stop()
 
-    # Step 2: Run ExplorerHandler with real Playwright
-    print("\n[Step 2] Running ExplorerHandler with real Playwright...")
+    # Step 2: Run ExplorerHandler with real Playwright + LLM
+    print("\n[Step 2] Running ExplorerHandler with real Playwright + LLM...")
 
     from src.storage.exploration_store import ExplorationStore
     from src.storage.assertion_store import AssertionStore
@@ -94,6 +94,11 @@ def main():
     from src.drivers.pokb import PageObjectKB
     from src.agents.test_agent import TestAgent
     from unittest.mock import MagicMock
+    from src.ai.llm_client import LLMClient
+
+    # Check LLM availability
+    llm = LLMClient()
+    print(f"  LLM Provider: {llm._provider}")
 
     # Use fixed database path (avoid temp dir cleanup issues on Windows)
     db_path = str(PROJECT_ROOT / "data" / "agent_e2e_test.db")

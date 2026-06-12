@@ -287,11 +287,97 @@ class ExplorerHandler:
 
     def _design_test_points(self, module_name: str,
                             elements: list[dict]) -> list[dict]:
-        """Design test points from discovered elements.
+        """Design test points from discovered elements using LLM.
 
-        This is a placeholder — real implementation will use LLM.
+        Args:
+            module_name: Module name for context
+            elements: List of discovered interactive elements
+
+        Returns:
+            List of test point dicts
         """
-        return []
+        import yaml
+        from pathlib import Path
+        from src.ai.llm_client import LLMClient
+
+        # Load prompt template
+        template_path = Path(__file__).parent.parent.parent / "prompts" / "test_point_design.yaml"
+        if not template_path.exists():
+            logger.warning(f"[Explorer] Template not found: {template_path}")
+            return []
+
+        with open(template_path, 'r', encoding='utf-8') as f:
+            template = yaml.safe_load(f)
+
+        system = template.get("system", "")
+        user_template = template.get("user_prompt_template", "")
+
+        # Build element description for the prompt
+        element_desc = "\n".join([
+            f"- {e['name']} ({e['type']})" for e in elements[:30]
+        ])
+
+        # Build user prompt
+        user_prompt = user_template.format(
+            module_name=module_name,
+            project_name="示例平台",
+            scope="基于页面探索发现的交互元素",
+            context=f"页面发现的交互元素:\n{element_desc}",
+            review_feedback="无（首次探索）",
+            requirement_review="无（基于页面元素推导）",
+            user_responses="无",
+            existing_cases="无",
+        )
+
+        # Call LLM
+        try:
+            llm = LLMClient()
+            response = llm.chat(
+                system=system,
+                user=user_prompt,
+                temperature=0.3,
+                max_tokens=8192,
+            )
+
+            # Parse response
+            parsed = self._parse_llm_response(response)
+            test_points = parsed.get("test_points", [])
+
+            logger.info(f"[Explorer] LLM designed {len(test_points)} test points")
+            return test_points
+
+        except Exception as e:
+            logger.error(f"[Explorer] LLM test point design failed: {e}")
+            return []
+
+    def _parse_llm_response(self, response: str) -> dict:
+        """Parse LLM JSON response, handling common formatting issues."""
+        import json
+        import re
+
+        # Try direct JSON parse
+        try:
+            return json.loads(response)
+        except json.JSONDecodeError:
+            pass
+
+        # Try extracting from markdown code block
+        code_match = re.search(r'```(?:json)?\s*\n?(.*?)\n?```', response, re.DOTALL)
+        if code_match:
+            try:
+                return json.loads(code_match.group(1))
+            except json.JSONDecodeError:
+                pass
+
+        # Try finding JSON object in text
+        json_match = re.search(r'\{[\s\S]*\}', response)
+        if json_match:
+            try:
+                return json.loads(json_match.group(0))
+            except json.JSONDecodeError:
+                pass
+
+        return {"test_points": []}
 
     def _explore_recursive(self, url: str, module_name: str,
                            max_depth: int, current_depth: int) -> dict:
@@ -302,8 +388,24 @@ class ExplorerHandler:
 
     def _build_suggested_cases(self, test_points: list[dict],
                                module_name: str) -> list[dict]:
-        """Build suggested test cases from test points."""
-        return []
+        """Build suggested test cases from test points.
+
+        Converts test points into executable test case format.
+        """
+        cases = []
+        for tp in test_points:
+            case = {
+                "sub_function": tp.get("target", ""),
+                "test_item": tp.get("description", ""),
+                "priority": tp.get("priority_hint", "P2"),
+                "preconditions": f"已登录系统，已进入{module_name}页面",
+                "expected_result": tp.get("expected_behavior", ""),
+                "module_path": module_name,
+                "scenario_type": tp.get("scenario_type", ""),
+                "remark": f"Test Point: {tp.get('id', '')}",
+            }
+            cases.append(case)
+        return cases
 
     def _suggest_pokb_updates(self, elements: list[dict],
                               url: str) -> list[dict]:
