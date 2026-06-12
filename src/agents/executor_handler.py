@@ -57,7 +57,8 @@ class ExecutorHandler:
         Returns:
             Execution result dict
         """
-        coverage = self.calculate_coverage(case)
+        page_url = page.url if page else ""
+        coverage = self.calculate_coverage(case, page_url)
         logger.info(f"[Executor] POKB coverage: {coverage:.0%}")
 
         if runner_mode == "pokb":
@@ -74,7 +75,7 @@ class ExecutorHandler:
             "result": result,
         }
 
-    def calculate_coverage(self, case: "TestCase") -> float:
+    def calculate_coverage(self, case: "TestCase", page_url: str = "") -> float:
         """Calculate POKB coverage ratio."""
         if not case.test_steps:
             return 0.0
@@ -83,8 +84,15 @@ class ExecutorHandler:
         for step in case.test_steps:
             hint = getattr(step, "selector_hint", "")
             selector = getattr(step, "primary_selector", "")
-            if (hint and self._pokb.get_selector(element_name=hint)) or selector:
+            if selector:
                 covered += 1
+            elif hint and page_url:
+                try:
+                    pokb_sel = self._pokb.get_selector(page_url=page_url, element_name=hint)
+                    if pokb_sel:
+                        covered += 1
+                except:
+                    pass
 
         return covered / len(case.test_steps)
 
