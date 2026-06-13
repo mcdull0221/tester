@@ -66,9 +66,9 @@ if "nav_page" in st.session_state and st.session_state["nav_page"]:
     page = st.session_state["nav_page"]
     st.session_state["nav_page"] = ""  # consume once
 else:
-    page = st.sidebar.radio(
+        page = st.sidebar.radio(
         "导航",
-        ["📊 仪表板", "📋 测试用例", "▶️ 测试执行", "📋 测试计划", "📜 执行历史", "🐛 缺陷追踪", "📚 知识库", "🤖 AI 生成", "📈 趋势分析", "⏰ 定时执行", "📄 报告中心", "⚙️ 系统设置", "🔗 外部集成"],
+        ["📊 仪表板", "📋 测试用例", "▶️ 测试执行", "📋 测试计划", "📜 执行历史", "🐛 缺陷追踪", "📚 知识库", "🤖 AI 生成", "🤖 AI 探索", "🔬 探索性测试", "📈 趋势分析", "⏰ 定时执行", "📄 报告中心", "⚙️ 系统设置", "🔗 外部集成"],
         label_visibility="collapsed",
     )
 
@@ -85,6 +85,8 @@ page_map = {
     "🐛 缺陷追踪": "src.ui.pages.defects",
     "📚 知识库": "src.ui.pages.knowledge",
     "🤖 AI 生成": "src.ui.pages.generation",
+    "🤖 AI 探索": "src.ui.pages.ai_explorer",
+    "🔬 探索性测试": "src.ui.pages.explorer",
     "📡 录制审核": "src.ui.pages.recordings",
     "📈 趋势分析": "src.ui.pages.analytics",
     "⏰ 定时执行": "src.ui.pages.schedule",
