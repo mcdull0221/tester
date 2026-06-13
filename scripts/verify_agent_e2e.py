@@ -100,6 +100,11 @@ def main():
     llm = LLMClient()
     print(f"  LLM Provider: {llm._provider}")
 
+    # Check VL model availability
+    vl_base_url = os.getenv("MIDSCENE_MODEL_BASE_URL", "")
+    vl_api_key = os.getenv("MIDSCENE_MODEL_API_KEY", "")
+    print(f"  VL Model: {'configured' if vl_api_key else 'not configured'}")
+
     # Use fixed database path (avoid temp dir cleanup issues on Windows)
     db_path = str(PROJECT_ROOT / "data" / "agent_e2e_test.db")
 
@@ -166,6 +171,45 @@ def main():
     exploration_store.close()
     assertion_store.close()
     learning_store.close()
+
+    # Step 4: Test VL Semantic Assertion
+    print("\n[Step 4] Testing VL Semantic Assertion...")
+    print("-" * 40)
+
+    from src.assertions.semantic_assertion import SemanticAssertion
+
+    # Check if we have a screenshot from exploration
+    screenshot_dir = "data/exploration_screenshots"
+    screenshots = [f for f in os.listdir(screenshot_dir) if f.endswith('.png')] if os.path.exists(screenshot_dir) else []
+
+    if screenshots:
+        latest_screenshot = os.path.join(screenshot_dir, screenshots[-1])
+        print(f"  Using screenshot: {latest_screenshot}")
+
+        vl = SemanticAssertion()
+        print(f"  VL API Key: {'configured' if vl._api_key else 'not configured'}")
+        print(f"  VL Model: {vl._model}")
+
+        if vl._api_key:
+            # Test semantic assertions
+            test_cases = [
+                ("页面显示设备列表", "设备列表页面应显示设备数据"),
+                ("页面有搜索功能", "页面应包含搜索框或搜索按钮"),
+                ("页面有新增按钮", "页面应包含新增设备的按钮"),
+            ]
+
+            for expected, description in test_cases:
+                print(f"\n  Testing: {description}")
+                result = vl.judge(expected, latest_screenshot)
+                status = "PASS" if result.passed else "FAIL"
+                print(f"    Expected: {expected}")
+                print(f"    Result: {status} (confidence: {result.confidence:.2f})")
+                if result.reasoning:
+                    print(f"    Reasoning: {result.reasoning}")
+        else:
+            print("  VL API key not configured, skipping VL assertion tests")
+    else:
+        print("  No screenshots available for VL assertion tests")
 
     print("\n" + "=" * 60)
     print("E2E Verification Complete!")
