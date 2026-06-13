@@ -40,7 +40,7 @@ class TestExecutorHandler:
                 TestStep(step=2, action="点击取消按钮", selector_hint="取消按钮"),
             ],
         )
-        coverage = handler.calculate_coverage(case)
+        coverage = handler.calculate_coverage(case, page_url="http://test.com")
         assert coverage == 1.0
 
     def test_calculate_coverage_low(self, handler):
@@ -56,7 +56,7 @@ class TestExecutorHandler:
                 TestStep(step=2, action="点击取消按钮", selector_hint="取消按钮"),
             ],
         )
-        coverage = handler.calculate_coverage(case)
+        coverage = handler.calculate_coverage(case, page_url="http://test.com")
         assert coverage == 0.0
 
     def test_calculate_coverage_mixed(self, handler):
@@ -77,7 +77,7 @@ class TestExecutorHandler:
                 TestStep(step=2, action="操作2", selector_hint="元素2"),
             ],
         )
-        coverage = handler.calculate_coverage(case)
+        coverage = handler.calculate_coverage(case, page_url="http://test.com")
         assert coverage == 0.5
 
     def test_calculate_coverage_empty(self, handler):

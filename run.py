@@ -380,6 +380,10 @@ def main():
     add_db_arg(p_anz)
     p_anz.set_defaults(func=cmd_analytics)
 
+    # --- agent ---
+    from src.cli.commands.agent_cmd import register_agent_parser
+    register_agent_parser(sub)
+
     args = parser.parse_args()
     args.func(args)
 
