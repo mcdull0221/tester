@@ -25,7 +25,7 @@ if sys.platform == 'win32':
 class ExplorerAgent:
     """Orchestrate autonomous page exploration with Playwright."""
 
-    def __init__(self, headless: bool = True):
+    def __init__(self, headless: bool = True, login_timeout: int = 30):
         self.graph_explorer = GraphExplorer()
         self.page_analyzer = PageAnalyzer()
         self.interaction_detector = InteractionDetector()
@@ -34,6 +34,7 @@ class ExplorerAgent:
         self.diagnostic_handler = DiagnosticHandler()
         self._visited_urls = set()
         self._headless = headless
+        self._login_timeout = login_timeout  # seconds
         self._pw = None
         self._browser = None
         self._context = None
@@ -186,12 +187,12 @@ class ExplorerAgent:
         print("\n" + "=" * 60)
         print("  >>> 请在浏览器中完成登录 <<<")
         print("  >>> 滑动验证码 + 输入账号密码 <<<")
-        print("  >>> 你有 120 秒时间 <<<")
+        print(f"  >>> 你有 {self._login_timeout} 秒时间 <<<")
         print("=" * 60)
 
-        # Wait for login (120 seconds)
+        # Wait for login (configurable timeout)
         start_time = time.time()
-        while time.time() - start_time < 120:
+        while time.time() - start_time < self._login_timeout:
             current_url = page.url
             # Check if login successful (redirected away from login page)
             if '/auth/login' not in current_url and '/auth/qrcode-login' not in current_url:
