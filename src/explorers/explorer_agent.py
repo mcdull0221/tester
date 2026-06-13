@@ -368,10 +368,24 @@ class ExplorerAgent:
                 return parsed.get("scenarios", [])
             except:
                 import re
+                # Try to extract JSON from response
                 match = re.search(r'\{[\s\S]*\}', response)
                 if match:
-                    parsed = json.loads(match.group(0))
-                    return parsed.get("scenarios", [])
+                    try:
+                        parsed = json.loads(match.group(0))
+                        return parsed.get("scenarios", [])
+                    except:
+                        # Try to fix common JSON issues
+                        json_str = match.group(0)
+                        json_str = json_str.replace('\n', ' ').replace('\r', '')
+                        json_str = re.sub(r',\s*}', '}', json_str)
+                        json_str = re.sub(r',\s*]', ']', json_str)
+                        try:
+                            parsed = json.loads(json_str)
+                            return parsed.get("scenarios", [])
+                        except:
+                            logger.warning(f"[ExplorerAgent] Failed to parse VL response")
+                            return []
                 return []
 
         except Exception as e:
