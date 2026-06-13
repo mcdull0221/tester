@@ -207,6 +207,8 @@ class ExplorerAgent:
                 '[role="button"]', '[data-testid]', '[aria-label]',
                 '.ant-btn', '.ant-select', '.ant-input',
                 '.ant-menu-item', '.ant-tabs-tab',
+                '.ant-table', '.ant-pagination',
+                'th', 'td',
             ];
             for (const selector of selectors) {
                 try {
@@ -228,16 +230,34 @@ class ExplorerAgent:
                             else if (e.tagName === 'SELECT') type = 'select';
                             else if (e.tagName === 'A') type = 'link';
                             else if (e.tagName === 'TABLE' || e.classList.contains('ant-table')) type = 'table';
+                            else if (e.tagName === 'TH' || e.tagName === 'TD') type = 'table_cell';
+                            else if (e.classList.contains('ant-pagination')) type = 'pagination';
                             elements.push({name: name, type: type});
                         }
                     });
                 } catch(ex) {}
             }
-            return elements.slice(0, 50);
+
+            // Also get page structure info
+            const tables = document.querySelectorAll('table, .ant-table');
+            const inputs = document.querySelectorAll('input, select, textarea');
+            const buttons = document.querySelectorAll('button, [role="button"]');
+
+            return {
+                elements: elements.slice(0, 50),
+                stats: {
+                    tables: tables.length,
+                    inputs: inputs.length,
+                    buttons: buttons.length,
+                    total: elements.length
+                }
+            };
         }"""
 
         try:
             result = page.evaluate(js_code)
+            if isinstance(result, dict):
+                return result.get("elements", [])
             return result if isinstance(result, list) else []
         except Exception as e:
             logger.warning(f"[ExplorerAgent] Element extraction failed: {e}")
