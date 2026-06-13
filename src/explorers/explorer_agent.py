@@ -337,22 +337,44 @@ class ExplorerAgent:
 
             api_key = os.getenv("MIDSCENE_MODEL_API_KEY", "")
             if not api_key:
+                logger.warning("[ExplorerAgent] No VL API key")
                 return []
 
             base_url = os.getenv("MIDSCENE_MODEL_BASE_URL",
                                  "https://ark.cn-beijing.volces.com/api/coding/v3")
             model = os.getenv("MIDSCENE_MODEL_NAME", "doubao-seed-2.0-pro")
 
-            prompt = f"""请基于这个页面设计 2-3 个测试场景，每个场景 5-8 个连续步骤。
+            # Better prompt with more context
+            prompt = f"""你是一位测试工程师。请基于这个页面的截图，设计 2-3 个测试场景。
 
 页面信息:
 - URL: {url}
 - 标题: {analysis.get('title', '')}
 - 页面类型: {analysis.get('page_type', '')}
-- 元素数量: {analysis.get('element_count', 0)}
+- 发现 {analysis.get('element_count', 0)} 个交互元素
 
-输出 JSON 格式:
-{{"scenarios": [{{"name": "场景名", "priority": "P0/P1/P2", "steps": [{{"step": 1, "action": "操作描述", "action_type": "click/fill/wait/assert"}}]}}]}}"""
+请设计以下场景:
+1. 一个正向流程场景（核心功能完整操作流程）
+2. 一个搜索/筛选场景（如果有搜索框）
+3. 一个异常处理场景（如果可以触发错误）
+
+每个场景 5-8 个连续步骤，步骤之间有逻辑关联。
+
+请严格按照以下 JSON 格式输出，不要添加其他文字:
+```json
+{{
+  "scenarios": [
+    {{
+      "name": "场景名称",
+      "priority": "P0",
+      "description": "场景描述",
+      "steps": [
+        {{"step": 1, "action": "具体操作", "action_type": "click/fill/wait/assert", "expected": "预期结果"}}
+      ]
+    }}
+  ]
+}}
+```"""
 
             payload = {
                 "model": model,
@@ -363,7 +385,7 @@ class ExplorerAgent:
                         {"type": "text", "text": prompt}
                     ]
                 }],
-                "max_tokens": 1024,
+                "max_tokens": 2048,
                 "temperature": 0.3,
             }
 
@@ -375,39 +397,88 @@ class ExplorerAgent:
                 method="POST",
             )
 
-            with url_request.urlopen(req, timeout=60) as resp:
+            with url_request.urlopen(req, timeout=90) as resp:
                 body = json.loads(resp.read().decode("utf-8"))
                 response = body["choices"][0]["message"]["content"]
 
-            # Parse response
-            try:
-                parsed = json.loads(response)
-                return parsed.get("scenarios", [])
-            except:
-                import re
-                # Try to extract JSON from response
-                match = re.search(r'\{[\s\S]*\}', response)
-                if match:
-                    try:
-                        parsed = json.loads(match.group(0))
-                        return parsed.get("scenarios", [])
-                    except:
-                        # Try to fix common JSON issues
-                        json_str = match.group(0)
-                        json_str = json_str.replace('\n', ' ').replace('\r', '')
-                        json_str = re.sub(r',\s*}', '}', json_str)
-                        json_str = re.sub(r',\s*]', ']', json_str)
-                        try:
-                            parsed = json.loads(json_str)
-                            return parsed.get("scenarios", [])
-                        except:
-                            logger.warning(f"[ExplorerAgent] Failed to parse VL response")
-                            return []
-                return []
+            logger.info(f"[ExplorerAgent] VL response length: {len(response)}")
+
+            # Parse response with multiple fallback strategies
+            scenarios = self._parse_vl_scenarios(response)
+            if scenarios:
+                logger.info(f"[ExplorerAgent] Parsed {len(scenarios)} scenarios from VL")
+            return scenarios
 
         except Exception as e:
             logger.error(f"[ExplorerAgent] VL scenario generation failed: {e}")
             return []
+
+    def _parse_vl_scenarios(self, response: str) -> list[dict]:
+        """Parse VL response into scenarios list."""
+        import re
+
+        # Strategy 1: Direct JSON parse
+        try:
+            parsed = json.loads(response)
+            return parsed.get("scenarios", [])
+        except:
+            pass
+
+        # Strategy 2: Extract JSON from markdown code block
+        code_match = re.search(r'```(?:json)?\s*\n?(.*?)\n?```', response, re.DOTALL)
+        if code_match:
+            try:
+                parsed = json.loads(code_match.group(1))
+                return parsed.get("scenarios", [])
+            except:
+                pass
+
+        # Strategy 3: Extract JSON object from text
+        json_match = re.search(r'\{[\s\S]*\}', response)
+        if json_match:
+            json_str = json_match.group(0)
+            # Try direct parse
+            try:
+                parsed = json.loads(json_str)
+                return parsed.get("scenarios", [])
+            except:
+                # Try to fix common JSON issues
+                json_str = json_str.replace('\n', ' ').replace('\r', '')
+                json_str = re.sub(r',\s*}', '}', json_str)
+                json_str = re.sub(r',\s*]', ']', json_str)
+                # Remove trailing commas before closing brackets
+                json_str = re.sub(r',(\s*[}\]])', r'\1', json_str)
+                try:
+                    parsed = json.loads(json_str)
+                    return parsed.get("scenarios", [])
+                except Exception as e:
+                    logger.warning(f"[ExplorerAgent] JSON fix failed: {e}")
+
+        # Strategy 4: Try to extract scenarios from plain text
+        scenarios = []
+        scenario_matches = re.findall(r'场景\d*[：:]\s*(.+?)(?=场景\d*[：:]|$)', response, re.DOTALL)
+        for i, match in enumerate(scenario_matches[:3]):
+            lines = match.strip().split('\n')
+            name = lines[0].strip() if lines else f"场景{i+1}"
+            steps = []
+            for line in lines[1:]:
+                step_match = re.match(r'\d+[.、）]\s*(.+)', line)
+                if step_match:
+                    steps.append({
+                        "step": len(steps) + 1,
+                        "action": step_match.group(1).strip(),
+                        "action_type": "click",
+                        "expected": ""
+                    })
+            if steps:
+                scenarios.append({
+                    "name": name,
+                    "priority": "P1",
+                    "description": name,
+                    "steps": steps
+                })
+
+        return scenarios
 
     def _discover_links(self, page_data: dict) -> list[str]:
         """Discover links to other pages."""
