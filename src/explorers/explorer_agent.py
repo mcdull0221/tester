@@ -117,7 +117,6 @@ class ExplorerAgent:
             page.goto(url, wait_until="load", timeout=30000)
         except Exception as e:
             logger.warning(f"[ExplorerAgent] Navigation failed: {e}")
-            # Try with shorter timeout
             try:
                 page.goto(url, wait_until="domcontentloaded", timeout=15000)
             except:
@@ -126,12 +125,59 @@ class ExplorerAgent:
 
         page.wait_for_timeout(3000)
 
-        # Check login
-        if '/auth/login' in page.url or '/auth/qrcode-login' in page.url:
-            logger.info("[ExplorerAgent] Login required, waiting 60s...")
-            time.sleep(60)
-            page.goto(url, wait_until="load", timeout=30000)
-            page.wait_for_timeout(3000)
+        # Check if redirected to login page
+        current_url = page.url
+        if '/auth/login' in current_url or '/auth/qrcode-login' in current_url:
+            logger.info("[ExplorerAgent] Login required")
+            self._handle_login(page, url)
+        else:
+            logger.info("[ExplorerAgent] Already logged in")
+
+    def _handle_login(self, page, target_url: str):
+        """Handle TianXuan login flow."""
+        import time
+
+        # Navigate to login page
+        login_url = "https://app.example.com/#/auth/login"
+        if '/auth/login' not in page.url:
+            logger.info(f"[ExplorerAgent] Navigating to login: {login_url}")
+            page.goto(login_url, wait_until="load", timeout=15000)
+            page.wait_for_timeout(2000)
+
+        print("\n" + "=" * 60)
+        print("  >>> 请在浏览器中完成登录 <<<")
+        print("  >>> 滑动验证码 + 输入账号密码 <<<")
+        print("  >>> 你有 120 秒时间 <<<")
+        print("=" * 60)
+
+        # Wait for login (120 seconds)
+        start_time = time.time()
+        while time.time() - start_time < 120:
+            current_url = page.url
+            # Check if login successful (redirected away from login page)
+            if '/auth/login' not in current_url and '/auth/qrcode-login' not in current_url:
+                logger.info("[ExplorerAgent] Login detected!")
+                # Save auth state
+                try:
+                    storage_state = self._context.storage_state()
+                    auth_path = "data/auth_state.json"
+                    with open(auth_path, 'w', encoding='utf-8') as f:
+                        json.dump(storage_state, f, ensure_ascii=False, indent=2)
+                    logger.info("[ExplorerAgent] Auth state saved")
+                except Exception as e:
+                    logger.warning(f"[ExplorerAgent] Failed to save auth state: {e}")
+
+                # Navigate to target URL
+                page.goto(target_url, wait_until="load", timeout=30000)
+                page.wait_for_timeout(3000)
+                return
+
+            time.sleep(2)
+
+        logger.warning("[ExplorerAgent] Login timeout")
+        # Try to navigate to target anyway
+        page.goto(target_url, wait_until="load", timeout=30000)
+        page.wait_for_timeout(3000)
 
     def _stop_browser(self):
         """Stop Playwright browser."""
