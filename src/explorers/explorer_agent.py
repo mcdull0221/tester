@@ -128,17 +128,34 @@ class ExplorerAgent:
         # Check if redirected to login page
         current_url = page.url
         if '/auth/login' in current_url or '/auth/qrcode-login' in current_url:
-            logger.info("[ExplorerAgent] Login required")
+            logger.info(f"[ExplorerAgent] Redirected to login: {current_url}")
             self._handle_login(page, url)
         else:
             logger.info("[ExplorerAgent] Already logged in")
 
     def _handle_login(self, page, target_url: str):
-        """Handle TianXuan login flow."""
+        """Handle login by navigating to manual login page.
+
+        Detects login redirect and navigates to the appropriate login page.
+        """
         import time
 
+        current_url = page.url
+
+        # Determine login page based on redirect URL
+        if '/auth/qrcode-login' in current_url:
+            # TianXuan: redirected to QR code login, switch to manual login
+            login_url = "https://app.example.com/#/auth/login"
+            logger.info(f"[ExplorerAgent] Switching to manual login: {login_url}")
+        elif '/auth/login' in current_url:
+            # Already on manual login page
+            login_url = current_url.split('?')[0]  # Remove query params
+        else:
+            # Unknown login page, try common patterns
+            base_url = target_url.split('#')[0] if '#' in target_url else target_url
+            login_url = f"{base_url}/#/auth/login"
+
         # Navigate to login page
-        login_url = "https://app.example.com/#/auth/login"
         if '/auth/login' not in page.url:
             logger.info(f"[ExplorerAgent] Navigating to login: {login_url}")
             page.goto(login_url, wait_until="load", timeout=15000)
