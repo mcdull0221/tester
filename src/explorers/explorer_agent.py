@@ -1,8 +1,10 @@
-"""Explorer Agent — orchestrates the exploration process."""
+"""Explorer Agent — orchestrates the exploration process with Playwright."""
 from __future__ import annotations
 import base64
 import json
 import os
+import sys
+import time
 from typing import Optional
 from loguru import logger
 
@@ -12,16 +14,25 @@ from src.explorers.interaction_detector import InteractionDetector
 from src.explorers.scope_controller import ScopeController
 from src.explorers.models import ExplorationResult
 
+if sys.platform == 'win32':
+    import asyncio
+    if 'Proactor' not in type(asyncio.get_event_loop_policy()).__name__:
+        asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
+
 
 class ExplorerAgent:
-    """Orchestrate autonomous page exploration."""
+    """Orchestrate autonomous page exploration with Playwright."""
 
-    def __init__(self):
+    def __init__(self, headless: bool = True):
         self.graph_explorer = GraphExplorer()
         self.page_analyzer = PageAnalyzer()
         self.interaction_detector = InteractionDetector()
         self.scope_controller = ScopeController()
         self._visited_urls = set()
+        self._headless = headless
+        self._pw = None
+        self._browser = None
+        self._context = None
 
     def explore_url(self, url: str, module_name: str = "",
                     max_depth: int = 3) -> dict:
@@ -30,59 +41,278 @@ class ExplorerAgent:
         self.scope_controller.max_depth = max_depth
         self.graph_explorer.graph.root_url = url
 
-        # Take screenshot and analyze
-        screenshot_b64 = self._take_screenshot(url)
-        page_data = self._extract_page_data(url, screenshot_b64)
-        analysis = self.page_analyzer.analyze_structure(page_data)
+        # Start browser
+        self._start_browser(url)
 
-        # Add to graph
-        self.graph_explorer.add_page(url, analysis.get("title", ""), depth=0)
-        self._visited_urls.add(url)
-        self.scope_controller.record_visit()
+        try:
+            # Take screenshot and analyze
+            screenshot_b64 = self._take_screenshot(url)
+            page_data = self._extract_page_data(url, screenshot_b64)
+            analysis = self.page_analyzer.analyze_structure(page_data)
 
-        # Detect interactions
-        elements = page_data.get("elements", [])
-        interactions = self.interaction_detector.detect_interactions(elements)
-        dependencies = self.interaction_detector.detect_dependencies(interactions)
+            # Add to graph
+            self.graph_explorer.add_page(url, analysis.get("title", ""), depth=0)
+            self._visited_urls.add(url)
+            self.scope_controller.record_visit()
 
-        # Generate scenarios
-        scenarios = self._generate_scenarios(url, analysis, interactions)
+            # Detect interactions
+            elements = page_data.get("elements", [])
+            interactions = self.interaction_detector.detect_interactions(elements)
+            dependencies = self.interaction_detector.detect_dependencies(interactions)
 
-        # Discover links
-        links = self._discover_links(page_data)
+            # Generate scenarios using VL
+            scenarios = self._generate_scenarios_with_vl(url, screenshot_b64, analysis)
 
-        # Build result
-        result = {
-            "url": url,
-            "module_name": module_name,
-            "pages_visited": 1,
-            "analysis": analysis,
-            "interactions": interactions,
-            "dependencies": dependencies,
-            "scenarios": scenarios,
-            "links": links,
-        }
+            # Discover links
+            links = self._discover_links(page_data)
 
-        logger.info(f"[ExplorerAgent] Exploration complete: {url}")
-        return result
+            # Build result
+            result = {
+                "url": url,
+                "module_name": module_name,
+                "pages_visited": 1,
+                "analysis": analysis,
+                "interactions": interactions,
+                "dependencies": dependencies,
+                "scenarios": scenarios,
+                "links": links,
+                "screenshot_path": f"data/exploration_screenshots/explorer_{hash(url) % 10000}.png",
+            }
+
+            logger.info(f"[ExplorerAgent] Exploration complete: {url}")
+            return result
+
+        finally:
+            self._stop_browser()
 
     def should_stop(self) -> bool:
         """Check if exploration should stop."""
         return not self.scope_controller.should_continue({})
 
+    def _start_browser(self, url: str):
+        """Start Playwright browser."""
+        from playwright.sync_api import sync_playwright
+
+        self._pw = sync_playwright().start()
+        self._browser = self._pw.chromium.launch(headless=self._headless)
+
+        # Load auth state if available
+        auth_path = "data/auth_state.json"
+        ctx_kwargs = {"viewport": {"width": 1920, "height": 1080}}
+        if os.path.exists(auth_path):
+            try:
+                ctx_kwargs["storage_state"] = json.loads(
+                    open(auth_path, 'r', encoding='utf-8').read()
+                )
+            except:
+                pass
+
+        self._context = self._browser.new_context(**ctx_kwargs)
+
+        # Navigate to URL
+        page = self._context.new_page()
+        logger.info(f"[ExplorerAgent] Navigating to: {url}")
+
+        try:
+            page.goto(url, wait_until="load", timeout=30000)
+        except Exception as e:
+            logger.warning(f"[ExplorerAgent] Navigation failed: {e}")
+            # Try with shorter timeout
+            try:
+                page.goto(url, wait_until="domcontentloaded", timeout=15000)
+            except:
+                logger.error(f"[ExplorerAgent] Cannot reach URL: {url}")
+                raise
+
+        page.wait_for_timeout(3000)
+
+        # Check login
+        if '/auth/login' in page.url or '/auth/qrcode-login' in page.url:
+            logger.info("[ExplorerAgent] Login required, waiting 60s...")
+            time.sleep(60)
+            page.goto(url, wait_until="load", timeout=30000)
+            page.wait_for_timeout(3000)
+
+    def _stop_browser(self):
+        """Stop Playwright browser."""
+        try:
+            if self._browser:
+                self._browser.close()
+            if self._pw:
+                self._pw.stop()
+        except:
+            pass
+
     def _take_screenshot(self, url: str) -> str:
         """Take screenshot of page and return base64."""
-        return ""
+        if not self._context:
+            return ""
+
+        page = self._context.pages[0] if self._context.pages else None
+        if not page:
+            return ""
+
+        try:
+            screenshot = page.screenshot()
+
+            # Save screenshot
+            os.makedirs("data/exploration_screenshots", exist_ok=True)
+            screenshot_path = f"data/exploration_screenshots/explorer_{hash(url) % 10000}.png"
+            with open(screenshot_path, 'wb') as f:
+                f.write(screenshot)
+
+            return base64.b64encode(screenshot).decode("utf-8")
+        except Exception as e:
+            logger.error(f"[ExplorerAgent] Screenshot failed: {e}")
+            return ""
 
     def _extract_page_data(self, url: str, screenshot_b64: str) -> dict:
-        """Extract page data from URL."""
-        return {"url": url, "title": "", "elements": [], "dom_snapshot": ""}
+        """Extract page data from URL using Playwright."""
+        if not self._context:
+            return {"url": url, "title": "", "elements": [], "dom_snapshot": ""}
 
-    def _generate_scenarios(self, url: str, analysis: dict,
-                           interactions: list) -> list[dict]:
-        """Generate test scenarios from analysis."""
-        return []
+        page = self._context.pages[0] if self._context.pages else None
+        if not page:
+            return {"url": url, "title": "", "elements": [], "dom_snapshot": ""}
+
+        try:
+            # Get title
+            title = page.title()
+
+            # Extract elements using JavaScript
+            elements = self._extract_elements(page)
+
+            # Get DOM snapshot (truncated)
+            dom_snapshot = page.content()
+            if len(dom_snapshot) > 10000:
+                dom_snapshot = dom_snapshot[:10000] + "... (truncated)"
+
+            return {
+                "url": url,
+                "title": title,
+                "elements": elements,
+                "dom_snapshot": dom_snapshot,
+            }
+        except Exception as e:
+            logger.error(f"[ExplorerAgent] Page data extraction failed: {e}")
+            return {"url": url, "title": "", "elements": [], "dom_snapshot": ""}
+
+    def _extract_elements(self, page) -> list[dict]:
+        """Extract interactive elements from page."""
+        js_code = """() => {
+            const elements = [];
+            const seen = new Set();
+            const selectors = [
+                'button', 'a[href]', 'input', 'select', 'textarea',
+                '[role="button"]', '[data-testid]', '[aria-label]',
+                '.ant-btn', '.ant-select', '.ant-input',
+                '.ant-menu-item', '.ant-tabs-tab',
+            ];
+            for (const selector of selectors) {
+                try {
+                    document.querySelectorAll(selector).forEach(e => {
+                        if (e.offsetParent === null && e.tagName !== 'BODY') return;
+                        if (e.offsetWidth === 0 && e.offsetHeight === 0) return;
+                        let name = e.getAttribute('aria-label')
+                            || e.getAttribute('data-testid')
+                            || e.placeholder
+                            || (e.innerText && e.innerText.trim().length < 40 ? e.innerText.trim() : '')
+                            || e.value
+                            || e.name
+                            || e.id || '';
+                        if (name && !seen.has(name) && name.length > 0 && name.length < 50) {
+                            seen.add(name);
+                            let type = 'other';
+                            if (e.tagName === 'BUTTON' || e.getAttribute('role') === 'button') type = 'button';
+                            else if (e.tagName === 'INPUT' || e.tagName === 'TEXTAREA') type = 'input';
+                            else if (e.tagName === 'SELECT') type = 'select';
+                            else if (e.tagName === 'A') type = 'link';
+                            else if (e.tagName === 'TABLE' || e.classList.contains('ant-table')) type = 'table';
+                            elements.push({name: name, type: type});
+                        }
+                    });
+                } catch(ex) {}
+            }
+            return elements.slice(0, 50);
+        }"""
+
+        try:
+            result = page.evaluate(js_code)
+            return result if isinstance(result, list) else []
+        except Exception as e:
+            logger.warning(f"[ExplorerAgent] Element extraction failed: {e}")
+            return []
+
+    def _generate_scenarios_with_vl(self, url: str, screenshot_b64: str,
+                                    analysis: dict) -> list[dict]:
+        """Generate test scenarios using VL model."""
+        if not screenshot_b64:
+            return []
+
+        try:
+            from urllib import request as url_request
+
+            api_key = os.getenv("MIDSCENE_MODEL_API_KEY", "")
+            if not api_key:
+                return []
+
+            base_url = os.getenv("MIDSCENE_MODEL_BASE_URL",
+                                 "https://ark.cn-beijing.volces.com/api/coding/v3")
+            model = os.getenv("MIDSCENE_MODEL_NAME", "doubao-seed-2.0-pro")
+
+            prompt = f"""请基于这个页面设计 2-3 个测试场景，每个场景 5-8 个连续步骤。
+
+页面信息:
+- URL: {url}
+- 标题: {analysis.get('title', '')}
+- 页面类型: {analysis.get('page_type', '')}
+- 元素数量: {analysis.get('element_count', 0)}
+
+输出 JSON 格式:
+{{"scenarios": [{{"name": "场景名", "priority": "P0/P1/P2", "steps": [{{"step": 1, "action": "操作描述", "action_type": "click/fill/wait/assert"}}]}}]}}"""
+
+            payload = {
+                "model": model,
+                "messages": [{
+                    "role": "user",
+                    "content": [
+                        {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{screenshot_b64}"}},
+                        {"type": "text", "text": prompt}
+                    ]
+                }],
+                "max_tokens": 1024,
+                "temperature": 0.3,
+            }
+
+            req = url_request.Request(
+                f"{base_url}/chat/completions",
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json",
+                         "Authorization": f"Bearer {api_key}"},
+                method="POST",
+            )
+
+            with url_request.urlopen(req, timeout=60) as resp:
+                body = json.loads(resp.read().decode("utf-8"))
+                response = body["choices"][0]["message"]["content"]
+
+            # Parse response
+            try:
+                parsed = json.loads(response)
+                return parsed.get("scenarios", [])
+            except:
+                import re
+                match = re.search(r'\{[\s\S]*\}', response)
+                if match:
+                    parsed = json.loads(match.group(0))
+                    return parsed.get("scenarios", [])
+                return []
+
+        except Exception as e:
+            logger.error(f"[ExplorerAgent] VL scenario generation failed: {e}")
+            return []
 
     def _discover_links(self, page_data: dict) -> list[str]:
         """Discover links to other pages."""
+        # Placeholder - real implementation parses DOM
         return []
