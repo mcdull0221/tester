@@ -44,6 +44,7 @@ class ExplorerAgent:
         logger.info(f"[ExplorerAgent] Starting exploration: {url}")
         self.scope_controller.max_depth = max_depth
         self.graph_explorer.graph.root_url = url
+        self.retry_handler.reset()  # Reset retry counter
 
         # Start browser
         self._start_browser(url)
@@ -86,8 +87,21 @@ class ExplorerAgent:
             logger.info(f"[ExplorerAgent] Exploration complete: {url}")
             return result
 
-        finally:
-            self._stop_browser()
+        except Exception as e:
+            # Diagnose the error
+            diagnosis = self.diagnostic_handler.diagnose(str(e))
+            logger.error(f"[ExplorerAgent] Exploration failed: {diagnosis['root_cause']}")
+
+            # Check if should retry
+            retry_rec = self.diagnostic_handler.get_retry_recommendation(diagnosis)
+            if retry_rec["should_retry"] and self.retry_handler.should_retry():
+                logger.info(f"[ExplorerAgent] Retrying in {retry_rec['delay']}s...")
+                self.retry_handler.record_attempt(success=False, error=str(e))
+                time.sleep(retry_rec["delay"])
+                return self.explore_url(url, module_name, max_depth)
+
+            self.retry_handler.record_attempt(success=False, error=str(e))
+            raise
 
     def should_stop(self) -> bool:
         """Check if exploration should stop."""
@@ -109,10 +123,9 @@ class ExplorerAgent:
         ctx_kwargs = {"viewport": {"width": 1920, "height": 1080}}
         if os.path.exists(auth_path):
             try:
-                ctx_kwargs["storage_state"] = json.loads(
-                    open(auth_path, 'r', encoding='utf-8').read()
-                )
-            except:
+                with open(auth_path, 'r', encoding='utf-8') as f:
+                    ctx_kwargs["storage_state"] = json.load(f)
+            except (FileNotFoundError, json.JSONDecodeError, KeyError):
                 pass
 
         self._context = self._browser.new_context(**ctx_kwargs)
@@ -127,7 +140,7 @@ class ExplorerAgent:
             logger.warning(f"[ExplorerAgent] Navigation failed: {e}")
             try:
                 page.goto(url, wait_until="domcontentloaded", timeout=15000)
-            except:
+            except Exception:
                 logger.error(f"[ExplorerAgent] Cannot reach URL: {url}")
                 raise
 
@@ -153,7 +166,8 @@ class ExplorerAgent:
         # Determine login page based on redirect URL
         if '/auth/qrcode-login' in current_url:
             # TianXuan: redirected to QR code login, switch to manual login
-            login_url = "https://app.example.com/#/auth/login"
+            base_url = target_url.split('#')[0] if '#' in target_url else target_url
+            login_url = f"{base_url}/#/auth/login"
             logger.info(f"[ExplorerAgent] Switching to manual login: {login_url}")
         elif '/auth/login' in current_url:
             # Already on manual login page
