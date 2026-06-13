@@ -26,3 +26,22 @@ class TestExplorerAgent:
         assert agent.should_stop() is False
         agent.scope_controller.visited_count = 100
         assert agent.should_stop() is True
+
+
+class TestExplorerAgentIntegration:
+    def test_retry_handler_exists(self):
+        from src.explorers.explorer_agent import ExplorerAgent
+        agent = ExplorerAgent()
+        assert agent.retry_handler is not None
+        assert agent.retry_handler.max_retries == 3
+
+    def test_diagnostic_handler_exists(self):
+        from src.explorers.explorer_agent import ExplorerAgent
+        agent = ExplorerAgent()
+        assert agent.diagnostic_handler is not None
+
+    def test_diagnose_error(self):
+        from src.explorers.explorer_agent import ExplorerAgent
+        agent = ExplorerAgent()
+        diagnosis = agent.diagnose_error("TimeoutError: timeout")
+        assert diagnosis["root_cause"] == "timeout"

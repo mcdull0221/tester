@@ -1,7 +1,7 @@
 """Exploration Monitor — track changes over time."""
 from __future__ import annotations
 from typing import Optional
-from datetime import datetime
+from datetime import datetime, timedelta
 from loguru import logger
 
 
@@ -11,6 +11,7 @@ class ExplorationMonitor:
     def __init__(self):
         self.baselines: dict[str, dict] = {}
         self.history: list[dict] = []
+        self.scheduled_patrols: dict[str, dict] = {}
 
     def record_baseline(self, url: str, data: dict):
         """Record baseline exploration data."""
@@ -53,3 +54,28 @@ class ExplorationMonitor:
     def get_history(self, url: str) -> list[dict]:
         """Get exploration history for a URL."""
         return [h for h in self.history if h.get("url") == url]
+
+    def schedule_patrol(self, url: str, interval_hours: int = 24):
+        """Schedule periodic patrol for a URL."""
+        self.scheduled_patrols[url] = {
+            "interval_hours": interval_hours,
+            "last_run": None,
+        }
+        logger.info(f"[Monitor] Scheduled patrol for {url} every {interval_hours}h")
+
+    def should_run_patrol(self, url: str) -> bool:
+        """Check if patrol should run."""
+        patrol = self.scheduled_patrols.get(url)
+        if not patrol:
+            return False
+        if patrol["last_run"] is None:
+            return True
+        last_run = datetime.fromisoformat(patrol["last_run"])
+        if datetime.now() - last_run >= timedelta(hours=patrol["interval_hours"]):
+            return True
+        return False
+
+    def record_patrol_run(self, url: str):
+        """Record that a patrol was run."""
+        if url in self.scheduled_patrols:
+            self.scheduled_patrols[url]["last_run"] = datetime.now().isoformat()

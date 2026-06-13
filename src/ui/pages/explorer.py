@@ -15,8 +15,8 @@ def show():
     st.title("🔬 探索性测试")
     st.caption("给定 URL，AI 自动探索页面、理解交互、生成测试")
 
-    tab_explore, tab_execute, tab_history = st.tabs([
-        "🔍 自主探索", "▶️ 执行场景", "📋 历史记录"
+    tab_explore, tab_execute, tab_batch, tab_history = st.tabs([
+        "🔍 自主探索", "▶️ 执行场景", "📦 批量探索", "📋 历史记录"
     ])
 
     with tab_explore:
@@ -24,6 +24,9 @@ def show():
 
     with tab_execute:
         _show_execute_tab()
+
+    with tab_batch:
+        _show_batch_tab()
 
     with tab_history:
         _show_history_tab()
@@ -94,6 +97,77 @@ def _show_execute_tab():
     if st.button("▶️ 开始执行", type="primary"):
         selected_cases = [scenarios[i] for i in selected_indices]
         _execute_scenarios(selected_cases)
+
+
+def _show_batch_tab():
+    """Show batch exploration configuration."""
+    st.subheader("批量探索")
+    st.caption("一次探索多个模块")
+
+    with st.form("batch_form"):
+        base_url = st.text_input(
+            "基础 URL",
+            value="https://app.example.com",
+        )
+        modules_text = st.text_area(
+            "模块列表（每行一个）",
+            value="设备中心\n订单中心\n用户中心",
+            help="输入要探索的模块名称，每行一个"
+        )
+        max_depth = st.slider("探索深度", 1, 3, 1, key="batch_depth")
+
+        submitted = st.form_submit_button("📦 开始批量探索", type="primary")
+
+    if submitted:
+        modules = [m.strip() for m in modules_text.split("\n") if m.strip()]
+        if modules:
+            with st.spinner(f"正在探索 {len(modules)} 个模块..."):
+                result = _run_batch_exploration(base_url, modules, max_depth)
+                st.session_state["batch_result"] = result
+
+    if "batch_result" in st.session_state:
+        _display_batch_result(st.session_state["batch_result"])
+
+
+def _run_batch_exploration(base_url, modules, max_depth):
+    """Run batch exploration."""
+    try:
+        from src.explorers.batch_explorer import BatchExplorer
+        explorer = BatchExplorer()
+        return explorer.explore_batch(base_url, modules, max_depth)
+    except Exception as e:
+        st.error(f"批量探索失败: {e}")
+        return {"error": str(e)}
+
+
+def _display_batch_result(result):
+    """Display batch exploration results."""
+    st.divider()
+    st.subheader("批量探索结果")
+
+    if result.get("error"):
+        st.error(f"探索出错: {result['error']}")
+        return
+
+    col1, col2, col3, col4 = st.columns(4)
+    col1.metric("模块数", result.get("modules", 0))
+    col2.metric("成功", result.get("successful", 0))
+    col3.metric("总页面", result.get("total_pages", 0))
+    col4.metric("总场景", result.get("total_scenarios", 0))
+
+    # Details table
+    if result.get("details"):
+        st.dataframe(result["details"])
+
+    # Export button
+    if st.button("📥 导出批量结果为 JSON", key="export_batch_json"):
+        export_data = json.dumps(result, ensure_ascii=False, indent=2)
+        st.download_button(
+            "下载 JSON",
+            export_data,
+            file_name="batch_exploration_result.json",
+            mime="application/json",
+        )
 
 
 def _show_history_tab():
@@ -397,3 +471,75 @@ def _display_exploration_result(result):
     if result.get("saved_cases"):
         st.success(f"已保存 {len(result['saved_cases'])} 个场景到用例库")
         st.caption(f"用例编号: {', '.join(result['saved_cases'])}")
+
+    # Report export
+    st.divider()
+    st.subheader("导出报告")
+    col1, col2 = st.columns(2)
+    with col1:
+        json_data = json.dumps(result, ensure_ascii=False, indent=2)
+        st.download_button(
+            "📥 导出 JSON",
+            json_data,
+            file_name="exploration_result.json",
+            mime="application/json",
+            key="export_explore_json",
+        )
+    with col2:
+        html_content = _generate_exploration_html_report(result)
+        st.download_button(
+            "📥 导出 HTML",
+            html_content,
+            file_name="exploration_report.html",
+            mime="text/html",
+            key="export_explore_html",
+        )
+
+
+def _generate_exploration_html_report(result):
+    """Generate an HTML report from exploration results."""
+    pages = result.get("pages_visited", 0)
+    interactions = len(result.get("interactions", []))
+    scenarios = result.get("scenarios", [])
+    saved = len(result.get("saved_cases", []))
+
+    scenarios_html = ""
+    for sc in scenarios:
+        steps_html = "".join(
+            f"<li>{s.get('step', '?')}. {s.get('action', '')}</li>"
+            for s in sc.get("steps", [])
+        )
+        scenarios_html += f"""
+        <div class="scenario">
+            <h4>[{sc.get('priority', '')}] {sc.get('name', '')}</h4>
+            <p>{sc.get('description', '')}</p>
+            <ol>{steps_html}</ol>
+        </div>"""
+
+    return f"""<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>探索性测试报告</title>
+<style>
+body {{ font-family: sans-serif; max-width: 900px; margin: 0 auto; padding: 20px; }}
+h1 {{ color: #333; }}
+.metric {{ display: inline-block; text-align: center; padding: 15px 25px; margin: 5px;
+           background: #f0f2f6; border-radius: 8px; }}
+.metric .value {{ font-size: 24px; font-weight: bold; }}
+.metric .label {{ font-size: 12px; color: #666; }}
+.scenario {{ background: #f9f9f9; padding: 12px; margin: 8px 0; border-radius: 6px; border-left: 4px solid #4CAF50; }}
+</style>
+</head>
+<body>
+<h1>🔬 探索性测试报告</h1>
+<div class="metrics">
+  <div class="metric"><div class="value">{pages}</div><div class="label">访问页面</div></div>
+  <div class="metric"><div class="value">{interactions}</div><div class="label">发现交互</div></div>
+  <div class="metric"><div class="value">{len(scenarios)}</div><div class="label">生成场景</div></div>
+  <div class="metric"><div class="value">{saved}</div><div class="label">保存用例</div></div>
+</div>
+<h2>测试场景</h2>
+{scenarios_html if scenarios_html else "<p>暂无场景</p>"}
+</body>
+</html>"""

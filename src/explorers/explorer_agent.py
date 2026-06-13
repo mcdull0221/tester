@@ -12,6 +12,8 @@ from src.explorers.graph_explorer import GraphExplorer
 from src.explorers.page_analyzer import PageAnalyzer
 from src.explorers.interaction_detector import InteractionDetector
 from src.explorers.scope_controller import ScopeController
+from src.explorers.retry_handler import RetryHandler
+from src.explorers.diagnostic_handler import DiagnosticHandler
 from src.explorers.models import ExplorationResult
 
 if sys.platform == 'win32':
@@ -28,6 +30,8 @@ class ExplorerAgent:
         self.page_analyzer = PageAnalyzer()
         self.interaction_detector = InteractionDetector()
         self.scope_controller = ScopeController()
+        self.retry_handler = RetryHandler(max_retries=3)
+        self.diagnostic_handler = DiagnosticHandler()
         self._visited_urls = set()
         self._headless = headless
         self._pw = None
@@ -88,6 +92,10 @@ class ExplorerAgent:
     def should_stop(self) -> bool:
         """Check if exploration should stop."""
         return not self.scope_controller.should_continue({})
+
+    def diagnose_error(self, error_message: str) -> dict:
+        """Diagnose an error message."""
+        return self.diagnostic_handler.diagnose(error_message)
 
     def _start_browser(self, url: str):
         """Start Playwright browser."""
