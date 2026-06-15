@@ -36,12 +36,26 @@ class VisionActionExecutor:
             return {"success": False, "error": str(e)[:200]}
 
     def _do_click(self, target: str) -> dict:
+        # Normalize: remove common suffixes like "按钮", "链接", "输入框"
+        import re
+        clean_target = re.sub(r'(按钮|链接|输入框|下拉框|菜单|链接)$', '', target).strip()
+
+        # Try getByText with cleaned target
+        loc = self._page.get_by_text(clean_target, exact=False)
+        if loc.count() > 0:
+            loc.first.click()
+            self._page.wait_for_timeout(1500)
+            return {"success": True, "action": "click", "target": target}
+
+        # Try original target
         loc = self._page.get_by_text(target, exact=False)
         if loc.count() > 0:
             loc.first.click()
             self._page.wait_for_timeout(1500)
             return {"success": True, "action": "click", "target": target}
-        normalized = target.replace('\u3000', '').replace(' ', '')
+
+        # Fallback: JS click with normalized text
+        normalized = clean_target.replace('\u3000', '').replace(' ', '')
         clicked = self._page.evaluate(f"""() => {{
             const els = document.querySelectorAll('button, a, span, div[role="button"]');
             for (const el of els) {{
@@ -58,22 +72,38 @@ class VisionActionExecutor:
         return {"success": False, "error": f"Cannot find element: {target}"}
 
     def _do_fill(self, target: str, value: str) -> dict:
+        import re
+        clean_target = re.sub(r'(输入框|文本框|字段)$', '', target).strip()
+
+        # Try placeholder with cleaned target
+        loc = self._page.locator(f'input[placeholder*="{clean_target}"], textarea[placeholder*="{clean_target}"]').first
+        if loc.is_visible():
+            loc.fill(value)
+            return {"success": True, "action": "fill", "target": target, "value": value}
+
+        # Try label
+        loc = self._page.get_by_label(clean_target, exact=False)
+        if loc.count() > 0:
+            loc.first.fill(value)
+            return {"success": True, "action": "fill", "target": target, "value": value}
+
+        # Try original target
         loc = self._page.locator(f'input[placeholder*="{target}"], textarea[placeholder*="{target}"]').first
         if loc.is_visible():
             loc.fill(value)
             return {"success": True, "action": "fill", "target": target, "value": value}
-        loc = self._page.get_by_label(target, exact=False)
-        if loc.count() > 0:
-            loc.first.fill(value)
-            return {"success": True, "action": "fill", "target": target, "value": value}
+
         return {"success": False, "error": f"Cannot find input: {target}"}
 
     def _do_select(self, target: str, value: str) -> dict:
+        import re
+        clean_target = re.sub(r'(下拉框|选择器|选择)$', '', target).strip()
+
         selects = self._page.locator('.ant-select')
         for i in range(selects.count()):
             try:
                 parent_text = selects.nth(i).evaluate("e => e.closest('label, .ant-form-item')?.innerText || ''")
-                if target in parent_text or not target:
+                if clean_target in parent_text or target in parent_text or not target:
                     selects.nth(i).click()
                     self._page.wait_for_timeout(500)
                     opt = self._page.locator(f'.ant-select-item:has-text("{value}")').first
@@ -83,4 +113,15 @@ class VisionActionExecutor:
                         return {"success": True, "action": "select", "target": target, "value": value}
             except:
                 pass
+
+        # Fallback: try selecting by value directly
+        try:
+            opt = self._page.locator(f'.ant-select-item:has-text("{value}")').first
+            if opt.is_visible():
+                opt.click()
+                self._page.wait_for_timeout(300)
+                return {"success": True, "action": "select", "target": target, "value": value, "method": "fallback"}
+        except:
+            pass
+
         return {"success": False, "error": f"Cannot select '{value}' in '{target}'"}
