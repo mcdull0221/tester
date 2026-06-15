@@ -101,3 +101,36 @@ class ExplorationResult:
     test_cases_passed: int = 0
     test_cases_failed: int = 0
     errors: list[str] = field(default_factory=list)
+
+
+@dataclass
+class VisionPageSnapshot:
+    """VL model's analysis of a page screenshot."""
+    url: str
+    screenshot_b64: str
+    page_type: str  # list, form, detail, modal, dashboard
+    page_title: str
+    elements: list[dict] = field(default_factory=list)
+    navigation_links: list[dict] = field(default_factory=list)
+    anomalies: list[str] = field(default_factory=list)
+    suggested_actions: list[dict] = field(default_factory=list)
+    depth_score: float = 0.0
+
+
+@dataclass
+class ExplorationPath:
+    """Record of exploration steps taken."""
+    steps: list[dict] = field(default_factory=list)
+    pages_visited: list[str] = field(default_factory=list)
+
+
+@dataclass
+class DesignedTestCase:
+    """Test case designed during exploration."""
+    id: str
+    name: str
+    priority: str  # P0, P1, P2
+    source: str  # exploration, manual
+    steps: list[dict] = field(default_factory=list)
+    exploration_path: list[str] = field(default_factory=list)
+    discovered_at: str = ""

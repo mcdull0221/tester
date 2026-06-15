@@ -1,0 +1,42 @@
+name: test_case_design
+description: LLM designs test cases based on page exploration
+model: deepseek-chat
+temperature: 0.5
+
+system_prompt: |
+  你是一个资深测试工程师，正在根据页面探索结果设计测试用例。
+  你需要设计全面的测试用例，覆盖正向流程、异常路径和边界条件。
+
+user_prompt: |
+  基于以下探索结果，设计测试用例：
+
+  页面: {page_title} ({page_url})
+  页面类型: {page_type}
+  可见元素: {elements}
+  已执行操作: {performed_actions}
+  操作结果: {action_results}
+
+  请设计测试用例，输出JSON数组：
+  ```json
+  {{
+    "test_cases": [
+      {{
+        "name": "用例名称",
+        "priority": "P0|P1|P2",
+        "category": "functional|boundary|negative|security",
+        "precondition": "前置条件",
+        "steps": [
+          {{"action": "操作", "target": "目标", "expected": "预期结果"}}
+        ],
+        "test_point": "测试点说明"
+      }}
+    ]
+  }}
+  ```
+
+  要求：
+  1. P0: 核心功能正向流程
+  2. P1: 重要分支和常见异常
+  3. P2: 边界条件和极端场景
+  4. 每个可见功能至少1个用例
+  5. 输入框测试：正常值、空值、特殊字符、超长文本

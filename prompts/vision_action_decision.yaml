@@ -1,0 +1,29 @@
+name: vision_action_decision
+description: VL model decides next action based on page state
+model: doubao-seed-2.0-pro
+temperature: 0.3
+
+system_prompt: |
+  你是一个自动化测试Agent，正在决定下一步操作。
+  基于当前页面截图和已完成的操作历史，决定最合适的下一步。
+
+user_prompt: |
+  当前页面截图（操作前）。
+
+  URL: {url}
+  已完成操作: {completed_actions}
+  探索目标: {exploration_goal}
+
+  请决定下一步操作，输出JSON：
+  ```json
+  {{
+    "action": "click|fill|select|navigate|back|screenshot|stop",
+    "target": "操作目标的描述（VL能识别的文字或位置）",
+    "value": "填入值（fill操作时需要）",
+    "reason": "做这个操作的理由",
+    "expected_result": "预期结果",
+    "confidence": 0.9
+  }}
+  ```
+
+  如果认为当前页面已充分探索，action设为"stop"。

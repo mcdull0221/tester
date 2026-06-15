@@ -1,0 +1,32 @@
+name: vision_page_analysis
+description: VL model analyzes a page screenshot and extracts structure
+model: doubao-seed-2.0-pro
+temperature: 0.2
+
+system_prompt: |
+  你是一个专业的测试工程师，正在分析一个Web页面的截图。
+  请仔细观察截图，提取页面的完整结构信息。
+
+user_prompt: |
+  请分析这个页面截图，输出JSON格式的分析结果。
+
+  页面URL: {url}
+
+  请输出以下JSON结构（不要添加其他文字）：
+  ```json
+  {{
+    "page_type": "list|form|detail|modal|dashboard",
+    "page_title": "页面标题",
+    "visible_elements": [
+      {{"type": "button|input|select|table|link|tab|menu", "text": "元素文字", "position": "位置描述", "is_required": false}}
+    ],
+    "navigation_links": [
+      {{"text": "链接文字", "type": "sidebar_menu|button|tab|link", "target_page": "目标页面描述"}}
+    ],
+    "anomalies": ["发现的UI异常或错误"],
+    "suggested_actions": [
+      {{"action": "click|fill|select|navigate|assert", "target": "目标元素", "value": "填入值(如适用)", "reason": "测试理由"}}
+    ],
+    "page_summary": "页面功能一句话描述"
+  }}
+  ```
