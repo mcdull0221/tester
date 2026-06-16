@@ -15,6 +15,10 @@ class TestDesigner:
         elements = snapshot.get("elements", [])
         suggested = snapshot.get("suggested_actions", [])
 
+        # Extract actual input placeholders and button texts from elements
+        input_placeholders = [e.get("text", "") for e in elements if e.get("type") == "input" and e.get("text")]
+        button_texts = [e.get("text", "") for e in elements if e.get("type") == "button" and e.get("text")]
+
         for action in suggested:
             action_type = action.get("action", "")
             target = action.get("target", "")
@@ -45,18 +49,30 @@ class TestDesigner:
                     "test_point": f"验证{target}输入框XSS防护",
                 })
 
+        # Dynamic list page test: use actual first input placeholder and first button text
         page_type = snapshot.get("page_type", "")
-        if page_type == "list":
-            cases.append({
-                "name": "列表页搜索功能",
-                "priority": "P0",
-                "category": "functional",
-                "steps": [
-                    {"action": "fill", "target": "搜索框", "value": "test", "expected": "搜索执行"},
-                    {"action": "click", "target": "搜索按钮", "expected": "结果更新"},
-                ],
-                "test_point": "验证列表页搜索功能",
-            })
+        if page_type == "list" and input_placeholders and button_texts:
+            first_input = input_placeholders[0]
+            # Find a search-like button
+            search_btn = None
+            for bt in button_texts:
+                if any(kw in bt for kw in ["搜索", "查询", "搜 索"]):
+                    search_btn = bt
+                    break
+            if not search_btn and button_texts:
+                search_btn = button_texts[0]
+
+            if first_input and search_btn:
+                cases.append({
+                    "name": f"列表页搜索功能",
+                    "priority": "P0",
+                    "category": "functional",
+                    "steps": [
+                        {"action": "fill", "target": first_input, "value": "test", "expected": "输入成功"},
+                        {"action": "click", "target": search_btn, "expected": "搜索执行，结果更新"},
+                    ],
+                    "test_point": f"验证列表页搜索功能（输入框: {first_input}, 按钮: {search_btn}）",
+                })
 
         return cases
 

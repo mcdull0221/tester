@@ -26,13 +26,26 @@ user_prompt: |
         "category": "functional|boundary|negative|security",
         "precondition": "前置条件",
         "steps": [
-          {{"action": "操作", "target": "目标", "expected": "预期结果"}}
+          {{
+            "action": "click|fill|select|assert",
+            "target": "精确的目标描述（见下方要求）",
+            "value": "填入值（fill操作需要）",
+            "expected": "预期结果"
+          }}
         ],
         "test_point": "测试点说明"
       }}
     ]
   }}
   ```
+
+  **target 字段精确描述要求（非常重要）：**
+  - click操作：使用按钮上的**精确文字**，如"新增客户"、"搜索"、"重置"，不要说"搜索按钮"或"新增按钮"
+  - fill操作：使用输入框的**placeholder文字**或**label文字**，如"请输入姓名"、"设备编号"，不要说"搜索框"或"输入框"
+  - select操作：使用下拉框旁边的**label文字**，如"状态"、"运行状态"，不要说"状态下拉框"
+  - 翻页操作：不要写"翻页到第2页"，直接写具体的翻页按钮文字
+  - 错误示例："搜索框"、"第一行的编辑按钮"、"翻页按钮"
+  - 正确示例："请输入"（placeholder）、"设备编号"（label）、"编辑"（按钮文字）、"搜索"（按钮文字）
 
   要求：
   1. P0: 核心功能正向流程
