@@ -56,11 +56,10 @@ def _show_explore_tab():
         stitch_input = st.text_area(
             "Stitch 设计稿指令",
             height=150,
-            placeholder="粘贴 Stitch 指令，例如：\n\n## Stitch Instructions\nGet the images and code for:\n## Project\nTitle: Page Hierarchy Generator\nID: 13341788498085832453\n## Screens:\n1. 新增网点管理页面\n    ID: 52478a39197b4759b974ef2b31b4896f",
-            help="从 Stitch 复制完整指令粘贴到这里",
+            placeholder="粘贴 Stitch 指令，例如：\n\n## Stitch Instructions\nGet the images and code for:\n## Project\nTitle: Page Hierarchy Generator\nID: 13341788498085832453\n## Screens:\n1. 新增网点管理页面\n    ID: 52478a39197b4759b974ef2b31b4896f\n2. 另一个页面\n    ID: abc123...",
+            help="支持多个屏幕，每个屏幕一行，格式: 序号. 标题\\n    ID: hex_id",
         )
 
-        # Auto-load API key from env
         stitch_key = os.getenv("STITCH_API_KEY", "")
         if stitch_key:
             st.success("✅ Stitch API Key 已配置")
@@ -69,36 +68,61 @@ def _show_explore_tab():
                                         help="从 Stitch 设置中获取")
 
         if stitch_input and stitch_key:
-            # Parse project_id and screen_id from the pasted instructions
             import re
+            # Parse project ID
             pid_match = re.search(r'ID:\s*(\d{10,})', stitch_input)
-            sid_match = re.search(r'ID:\s*([a-f0-9]{32})', stitch_input)
+            # Parse all screen IDs (32-char hex)
+            screen_ids = re.findall(r'ID:\s*([a-f0-9]{32})', stitch_input)
+            # Parse screen titles
+            screen_titles = re.findall(r'\d+\.\s*(.+?)(?:\n|$)', stitch_input)
 
-            if pid_match and sid_match:
+            if pid_match and screen_ids:
                 project_id = pid_match.group(1)
-                screen_id = sid_match.group(1)
-                st.info(f"项目: {project_id} | 屏幕: {screen_id[:8]}...")
+                st.info(f"项目: {project_id} | 屏幕数: {len(screen_ids)}")
 
                 if st.button("📥 获取 Stitch 设计稿", key="fetch_stitch"):
-                    with st.spinner("正在从 Stitch 获取设计稿..."):
+                    all_stitch_data = []
+                    progress = st.progress(0)
+                    for i, sid in enumerate(screen_ids):
+                        title = screen_titles[i].strip() if i < len(screen_titles) else f"Screen {i+1}"
+                        progress.progress((i + 1) / len(screen_ids))
+                        st.write(f"  获取: {title} ({sid[:8]}...)")
                         try:
                             from src.integrations.stitch_client import fetch_screen_as_requirement
-                            stitch_data = fetch_screen_as_requirement(
-                                project_id, screen_id, api_key=stitch_key)
-                            st.session_state["stitch_data"] = stitch_data
+                            data = fetch_screen_as_requirement(project_id, sid, api_key=stitch_key)
+                            all_stitch_data.append(data)
                         except Exception as e:
-                            st.error(f"获取失败: {e}")
+                            st.warning(f"  获取失败: {title} - {e}")
+                    progress.progress(1.0)
+                    st.session_state["stitch_data_list"] = all_stitch_data
 
-                if "stitch_data" in st.session_state:
-                    sd = st.session_state["stitch_data"]
-                    st.success(f"已获取: {sd['title']}")
-                    if sd.get("screenshot_path") and os.path.exists(sd["screenshot_path"]):
-                        st.image(sd["screenshot_path"], caption=sd["title"], use_container_width=True)
-                    text_content = sd.get("content", "")
-                    st.expander("设计规格", expanded=False).markdown(sd.get("prompt", ""))
+                if "stitch_data_list" in st.session_state:
+                    all_sd = st.session_state["stitch_data_list"]
+                    if all_sd:
+                        st.success(f"已获取 {len(all_sd)} 个屏幕")
+
+                        # Show thumbnails in columns
+                        cols = st.columns(min(len(all_sd), 3))
+                        combined_content = ""
+                        for i, sd in enumerate(all_sd):
+                            with cols[i % 3]:
+                                if sd.get("screenshot_path") and os.path.exists(sd["screenshot_path"]):
+                                    st.image(sd["screenshot_path"], caption=sd["title"],
+                                             width=300)
+                                st.caption(sd["title"])
+                                combined_content += sd.get("content", "") + "\n\n"
+
+                        text_content = combined_content
+
+                        # Show all design specs in expander
+                        with st.expander("设计规格", expanded=False):
+                            for sd in all_sd:
+                                st.markdown(f"**{sd['title']}**")
+                                st.markdown(sd.get("prompt", ""))
+                                st.divider()
             elif not pid_match:
                 st.warning("未找到项目 ID（格式: ID: 数字）")
-            elif not sid_match:
+            elif not screen_ids:
                 st.warning("未找到屏幕 ID（格式: ID: 32位hex）")
         elif stitch_input and not stitch_key:
             st.warning("请配置 Stitch API Key")
@@ -225,7 +249,7 @@ def _run_exploration(url, text_content, mcp_url, source, depth, max_pages):
                     page.wait_for_timeout(2500)
                     close_any_dialog(page, timeout=500)
 
-                    if "/auth/login" in page.url:
+                    if "/auth/login" in page.url or "/auth/qrcode-login" in page.url:
                         st.write("  需要重新登录...")
                         page.goto(url, wait_until="load", timeout=15000)
                         page.wait_for_timeout(3000)
