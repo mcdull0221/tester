@@ -134,6 +134,11 @@ def _show_explore_tab():
 def _run_exploration(url, text_content, mcp_url, source, depth, max_pages):
     """Run the full exploration pipeline."""
     import time
+    import sys
+    if sys.platform == 'win32':
+        import asyncio
+        if 'Proactor' not in type(asyncio.get_event_loop_policy()).__name__:
+            asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
     from src.explorers.requirement_parser import parse_requirement
     from src.storage.knowledge_graph_store import KnowledgeGraphStore
 
