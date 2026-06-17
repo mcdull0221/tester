@@ -148,7 +148,7 @@ def _show_explore_tab():
         max_pages = st.number_input("最大页面数", 10, 200, 50)
 
     # Start button
-    if st.button("🚀 开始探索", type="primary", use_container_width=True):
+    if st.button("🚀 开始探索", type="primary", width="stretch"):
         if not platform_url:
             st.error("请输入平台 URL")
             return
@@ -201,14 +201,32 @@ def _run_exploration(url, text_content, mcp_url, source, depth, max_pages):
         page.goto(url, wait_until="load", timeout=30000)
         page.wait_for_timeout(3000)
 
-        if "/auth/login" in page.url:
-            st.write("需要登录，启动自动登录...")
+        current_url = page.url
+        if "/auth/login" in current_url or "/auth/qrcode-login" in current_url:
+            # QR code page → navigate to slider login for auto-login
+            if "/auth/qrcode-login" in current_url:
+                login_url = url.split("#")[0] + "#/auth/login"
+                st.write("检测到扫码登录页，切换到滑块登录...")
+                page.goto(login_url, wait_until="load", timeout=15000)
+                page.wait_for_timeout(2000)
+
+            st.write("启动自动登录（滑块验证）...")
             from scripts.explore_utils import do_login
             if not do_login(page, context):
-                st.error("登录失败")
+                st.error("自动登录失败，请检查账号密码")
                 browser.close()
                 pw.stop()
                 return
+
+        # Verify login succeeded
+        page.goto(url, wait_until="load", timeout=30000)
+        page.wait_for_timeout(3000)
+        if "/auth/login" in page.url or "/auth/qrcode-login" in page.url:
+            st.error("登录后仍被重定向到登录页，登录可能失败")
+            browser.close()
+            pw.stop()
+            return
+
         st.write("✅ 登录成功")
         status.update(label="✅ 登录完成", state="complete")
 
@@ -318,7 +336,7 @@ def _run_exploration(url, text_content, mcp_url, source, depth, max_pages):
         st.dataframe(
             [{"页面": r["page"], "类型": r["type"], "元素": r["elements"],
               "用例": r["cases"], "异常": r["anomalies"]} for r in all_results],
-            use_container_width=True,
+            width="stretch",
         )
 
     st.success(f"探索完成！{pages_analyzed} 个页面已分析，{total_cases} 个用例已设计。")
@@ -363,7 +381,7 @@ def _show_map_tab():
     st.dataframe(
         [{"标题": p["title"], "类型": p["page_type"], "元素数": p["element_count"],
           "URL": p["url"][:60]} for p in pages],
-        use_container_width=True,
+        width="stretch",
     )
 
 
@@ -413,7 +431,7 @@ def _show_report_tab():
             st.dataframe(
                 [{"页面": r.get("page", ""), "用例": r.get("name", ""), "优先级": r.get("priority", ""),
                   "状态": "✅" if r.get("status") == "pass" else "❌"} for r in filtered],
-                use_container_width=True,
+                width="stretch",
             )
 
             # Export
