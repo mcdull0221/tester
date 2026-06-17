@@ -1,4 +1,4 @@
-"""Explorer page — autonomous exploratory testing."""
+"""Explorer page v2 — exploratory testing with multi-source requirements."""
 from __future__ import annotations
 import streamlit as st
 import json
@@ -11,535 +11,338 @@ sys.path.insert(0, str(PROJECT_ROOT))
 
 
 def show():
-    """Render the Explorer page."""
     st.title("🔬 探索性测试")
-    st.caption("给定 URL，AI 自动探索页面、理解交互、生成测试")
+    st.caption("AI 自主探索平台、理解功能、设计并执行测试")
 
-    tab_explore, tab_execute, tab_batch, tab_history = st.tabs([
-        "🔍 自主探索", "▶️ 执行场景", "📦 批量探索", "📋 历史记录"
+    tab_explore, tab_map, tab_report = st.tabs([
+        "🚀 新建探索", "🗺 探索地图", "📊 测试报告"
     ])
 
     with tab_explore:
         _show_explore_tab()
 
-    with tab_execute:
-        _show_execute_tab()
+    with tab_map:
+        _show_map_tab()
 
-    with tab_batch:
-        _show_batch_tab()
+    with tab_report:
+        _show_report_tab()
 
-    with tab_history:
-        _show_history_tab()
 
+# ══════════════════════════════════════════════════════════════
+# Tab 1: 新建探索
+# ══════════════════════════════════════════════════════════════
 
 def _show_explore_tab():
-    """Show exploration configuration."""
-    st.subheader("探索配置")
+    st.subheader("新建探索")
 
-    with st.form("explore_form"):
-        col1, col2 = st.columns(2)
-        with col1:
-            url = st.text_input(
-                "目标 URL",
-                value="https://app.example.com/#/device/list/iot",
-                help="输入要探索的平台 URL"
-            )
-            module_name = st.text_input(
-                "模块名称",
-                value="IOT设备",
-                help="指定模块名"
-            )
-        with col2:
-            max_depth = st.slider("最大探索深度", 1, 5, 1)
-            headless = st.checkbox("无头模式", value=False,
-                                   help="关闭则显示浏览器窗口")
-
-        submitted = st.form_submit_button("🔬 开始探索", type="primary")
-
-    if submitted:
-        with st.spinner("AI 正在探索页面..."):
-            result = _run_exploration(url, module_name, max_depth, headless)
-            st.session_state["exploration_result"] = result
-
-    if "exploration_result" in st.session_state:
-        _display_exploration_result(st.session_state["exploration_result"])
-
-
-def _show_execute_tab():
-    """Show scenario execution."""
-    st.subheader("执行探索场景")
-
-    # Load exploration scenarios
-    scenarios = _load_exploration_scenarios()
-    if not scenarios:
-        st.info("暂无探索场景。请先在探索页面生成场景。")
-        return
-
-    # Select scenarios
-    st.markdown("### 选择要执行的场景")
-    case_options = [
-        f"{c.case_id} | [{c.priority}] {c.test_item[:40]}"
-        for c in scenarios
-    ]
-
-    selected_indices = st.multiselect(
-        "选择场景",
-        range(len(case_options)),
-        format_func=lambda i: case_options[i],
-        key="explorer_execute_cases"
+    # Step 1: Requirement source
+    st.markdown("**Step 1: 需求来源**")
+    source = st.radio(
+        "选择需求来源",
+        ["📄 文件上传", "🔗 Stitch MCP", "🎨 Figma MCP", "🐱 Calicat MCP"],
+        horizontal=True,
+        label_visibility="collapsed",
     )
 
-    if not selected_indices:
-        st.info("请选择要执行的场景")
-        return
+    text_content = None
+    mcp_url = None
 
-    # Execute button
-    if st.button("▶️ 开始执行", type="primary"):
-        selected_cases = [scenarios[i] for i in selected_indices]
-        _execute_scenarios(selected_cases)
+    if source == "📄 文件上传":
+        uploaded = st.file_uploader("上传需求文档", type=["txt", "md", "html"])
+        if uploaded:
+            text_content = uploaded.read().decode("utf-8", errors="replace")
+            st.success(f"已上传: {uploaded.name} ({len(text_content)} 字符)")
+    elif source == "🔗 Stitch MCP":
+        mcp_url = st.text_input("Stitch 项目 URL", placeholder="https://stitch.withgoogle.com/project/...")
+    elif source == "🎨 Figma MCP":
+        mcp_url = st.text_input("Figma 文件 URL", placeholder="https://www.figma.com/file/...")
+    elif source == "🐱 Calicat MCP":
+        mcp_url = st.text_input("Calicat 原型 URL", placeholder="https://www.calicat.cn/design/...")
 
+    # Step 2: Platform URL
+    st.markdown("**Step 2: 平台 URL**")
+    platform_url = st.text_input(
+        "目标平台 URL",
+        value="https://app.example.com",
+        help="输入要测试的平台地址",
+    )
 
-def _show_batch_tab():
-    """Show batch exploration configuration."""
-    st.subheader("批量探索")
-    st.caption("一次探索多个模块")
+    # Step 3: Config
+    st.markdown("**Step 3: 探索配置**")
+    col1, col2 = st.columns(2)
+    with col1:
+        depth = st.slider("探索深度", 1, 5, 3)
+    with col2:
+        max_pages = st.number_input("最大页面数", 10, 200, 50)
 
-    with st.form("batch_form"):
-        base_url = st.text_input(
-            "基础 URL",
-            value="https://app.example.com",
-        )
-        modules_text = st.text_area(
-            "模块列表（每行一个）",
-            value="设备中心\n订单中心\n用户中心",
-            help="输入要探索的模块名称，每行一个"
-        )
-        max_depth = st.slider("探索深度", 1, 3, 1, key="batch_depth")
-
-        submitted = st.form_submit_button("📦 开始批量探索", type="primary")
-
-    if submitted:
-        modules = [m.strip() for m in modules_text.split("\n") if m.strip()]
-        if modules:
-            with st.spinner(f"正在探索 {len(modules)} 个模块..."):
-                result = _run_batch_exploration(base_url, modules, max_depth)
-                st.session_state["batch_result"] = result
-
-    if "batch_result" in st.session_state:
-        _display_batch_result(st.session_state["batch_result"])
-
-
-def _run_batch_exploration(base_url, modules, max_depth):
-    """Run batch exploration."""
-    try:
-        from src.explorers.batch_explorer import BatchExplorer
-        explorer = BatchExplorer()
-        return explorer.explore_batch(base_url, modules, max_depth)
-    except Exception as e:
-        st.error(f"批量探索失败: {e}")
-        return {"error": str(e)}
-
-
-def _display_batch_result(result):
-    """Display batch exploration results."""
-    st.divider()
-    st.subheader("批量探索结果")
-
-    if result.get("error"):
-        st.error(f"探索出错: {result['error']}")
-        return
-
-    col1, col2, col3, col4 = st.columns(4)
-    col1.metric("模块数", result.get("modules", 0))
-    col2.metric("成功", result.get("successful", 0))
-    col3.metric("总页面", result.get("total_pages", 0))
-    col4.metric("总场景", result.get("total_scenarios", 0))
-
-    # Details table
-    if result.get("details"):
-        st.dataframe(result["details"])
-
-    # Export button
-    if st.button("📥 导出批量结果为 JSON", key="export_batch_json"):
-        export_data = json.dumps(result, ensure_ascii=False, indent=2)
-        st.download_button(
-            "下载 JSON",
-            export_data,
-            file_name="batch_exploration_result.json",
-            mime="application/json",
-        )
-
-
-def _show_history_tab():
-    """Show exploration history."""
-    st.subheader("探索历史")
-
-    # Load from exploration store
-    try:
-        from src.storage.exploration_store import ExplorationStore
-        db_path = str(PROJECT_ROOT / "data" / "platform.db")
-        store = ExplorationStore(db_path=db_path)
-        reports = store.list_recent(limit=20)
-        store.close()
-
-        if not reports:
-            st.info("暂无探索记录")
+    # Start button
+    if st.button("🚀 开始探索", type="primary", use_container_width=True):
+        if not platform_url:
+            st.error("请输入平台 URL")
             return
-
-        for report in reports:
-            with st.expander(f"#{report['id']} - {report['module_name']} ({report['created_at'][:10]})"):
-                st.markdown(f"**URL**: {report['url']}")
-
-                # Parse test points
-                try:
-                    tp = json.loads(report.get("test_points", "[]"))
-                    if tp:
-                        st.markdown(f"**测试点**: {len(tp)} 个")
-                except:
-                    pass
-
-                # Parse scenarios
-                try:
-                    sc = json.loads(report.get("suggested_cases", "[]"))
-                    if sc:
-                        st.markdown(f"**场景**: {len(sc)} 个")
-                        for s in sc[:3]:
-                            name = s.get("name", "")
-                            steps = s.get("steps", [])
-                            st.markdown(f"  - {name} ({len(steps)} 步)")
-                except:
-                    pass
-
-    except Exception as e:
-        st.error(f"加载历史失败: {e}")
+        _run_exploration(platform_url, text_content, mcp_url, source, depth, max_pages)
 
 
-def _run_exploration(url, module_name, max_depth, headless):
-    """Run exploration using ExplorerAgent."""
-    try:
-        from src.explorers.explorer_agent import ExplorerAgent
-        agent = ExplorerAgent(headless=headless)
-        result = agent.explore_url(url, module_name, max_depth)
-
-        # Save scenarios to CaseStore
-        if result.get("scenarios"):
-            saved = _save_scenarios_to_store(result["scenarios"], module_name, url)
-            result["saved_cases"] = saved
-
-        return result
-    except Exception as e:
-        st.error(f"探索失败: {e}")
-        return {"error": str(e)}
-
-
-def _save_scenarios_to_store(scenarios, module_name, url):
-    """Save scenarios to CaseStore."""
-    from src.storage.case_store import CaseStore
-    from src.storage.case_model import TestCase, TestStep
-
-    db_path = str(PROJECT_ROOT / "data" / "platform.db")
-    case_store = CaseStore(db_path=db_path)
-
-    saved_ids = []
-    for sc in scenarios:
-        try:
-            steps = []
-            for s in sc.get("steps", []):
-                steps.append(TestStep(
-                    step=s.get("step", 1),
-                    action=s.get("action", ""),
-                    action_type=s.get("action_type", ""),
-                    data=s.get("data", ""),
-                    expected=s.get("expected", ""),
-                ))
-
-            case = TestCase(
-                sub_function=sc.get("name", ""),
-                test_item=sc.get("description", "") or sc.get("name", ""),
-                priority=sc.get("priority", "P1"),
-                preconditions=f"已登录系统，已进入{module_name}页面",
-                test_steps=steps,
-                expected_result=steps[-1].expected if steps else "",
-                module_path=module_name,
-                case_type="功能测试",
-                source_type="AI探索生成",
-                review_status="待评审",
-                scenario_type="scenario",
-                remark=f"Generated from exploration of {url}",
-            )
-
-            case_id = case_store.insert(case)
-            saved_ids.append(case_id)
-        except Exception as e:
-            st.warning(f"保存场景失败: {e}")
-
-    case_store.close()
-    return saved_ids
-
-
-def _load_exploration_scenarios():
-    """Load exploration scenarios from CaseStore."""
-    try:
-        from src.storage.case_store import CaseStore
-        db_path = str(PROJECT_ROOT / "data" / "platform.db")
-        store = CaseStore(db_path=db_path)
-        all_cases = store.list_all(limit=100)
-        store.close()
-        return [c for c in all_cases if getattr(c, "source_type", "") == "AI探索生成"]
-    except:
-        return []
-
-
-def _execute_scenarios(scenarios):
-    """Execute selected scenarios with hybrid mode."""
-    from src.storage.case_store import CaseStore
-    from src.agents.executor_handler import ExecutorHandler
-    from src.drivers.pokb import PageObjectKB
-    from src.storage.execution_store import ExecutionStore
-    from unittest.mock import MagicMock
-    from playwright.sync_api import sync_playwright
-
-    db_path = str(PROJECT_ROOT / "data" / "platform.db")
-    case_store = CaseStore(db_path=db_path)
-    execution_store = ExecutionStore(db_path=db_path)
-    pokb = PageObjectKB(db_path="data/pokb.db")
-
-    executor = ExecutorHandler(
-        agent=MagicMock(),
-        case_store=case_store,
-        pokb=pokb,
-        execution_store=execution_store,
-    )
-
-    # Get target URL from first case
-    target_url = "https://app.example.com/#/device/list/iot"
-
-    # Launch browser
-    progress_bar = st.progress(0)
-    status_text = st.empty()
-    results_container = st.container()
-
-    pw = sync_playwright().start()
-    browser = pw.chromium.launch(headless=False)
+def _run_exploration(url, text_content, mcp_url, source, depth, max_pages):
+    """Run the full exploration pipeline."""
+    import time
+    from src.explorers.requirement_parser import parse_requirement
+    from src.storage.knowledge_graph_store import KnowledgeGraphStore
 
     auth_path = PROJECT_ROOT / "data" / "auth_state.json"
-    ctx_kw = {"viewport": {"width": 1920, "height": 1080}}
-    if auth_path.exists():
-        try:
-            ctx_kw["storage_state"] = json.loads(auth_path.read_text("utf-8"))
-        except:
-            pass
 
-    context = browser.new_context(**ctx_kw)
-    page = context.new_page()
+    # Phase 1: Parse requirements
+    with st.status("🔍 解析需求...", expanded=True) as status:
+        if text_content:
+            req = parse_requirement(text_content=text_content)
+            st.write(f"**需求来源**: {source}")
+            st.write(f"**功能点**: {len(req.get('functional_points', []))} 个")
+            for fp in req.get("functional_points", [])[:5]:
+                st.write(f"  - {fp}")
+        elif mcp_url:
+            st.write(f"**MCP 来源**: {source}")
+            st.write(f"**URL**: {mcp_url}")
+            req = {"source": "mcp", "content": f"MCP: {mcp_url}", "functional_points": []}
+        else:
+            req = {"source": "none", "content": "", "functional_points": []}
+        status.update(label="✅ 需求解析完成", state="complete")
 
-    # Navigate and check login
-    status_text.text("正在打开目标页面...")
-    page.goto(target_url, wait_until="load", timeout=30000)
-    page.wait_for_timeout(3000)
+    # Phase 2: Login
+    with st.status("🔐 登录平台...", expanded=True) as status:
+        from playwright.sync_api import sync_playwright
+        pw = sync_playwright().start()
+        browser = pw.chromium.launch(headless=False)
+        ctx_kw = {"viewport": {"width": 1920, "height": 1080}}
+        if auth_path.exists():
+            try:
+                ctx_kw["storage_state"] = json.loads(auth_path.read_text("utf-8"))
+            except:
+                pass
+        context = browser.new_context(**ctx_kw)
+        page = context.new_page()
 
-    current_url = page.url
-    if '/auth/login' in current_url or '/auth/qrcode-login' in current_url:
-        login_url = "https://app.example.com/#/auth/login"
-        page.goto(login_url, wait_until="load", timeout=15000)
-        page.wait_for_timeout(2000)
-        st.warning("请在浏览器中完成登录，然后等待自动继续...")
-        import time
-        start_time = time.time()
-        while time.time() - start_time < 120:
-            if '/auth/login' not in page.url and '/auth/qrcode-login' not in page.url:
-                try:
-                    storage_state = context.storage_state()
-                    auth_path.write_text(json.dumps(storage_state, ensure_ascii=False, indent=2), encoding='utf-8')
-                except:
-                    pass
-                break
-            time.sleep(2)
-        page.goto(target_url, wait_until="load", timeout=30000)
+        page.goto(url, wait_until="load", timeout=30000)
         page.wait_for_timeout(3000)
 
-    # Execute scenarios
-    results = []
-    for i, case in enumerate(scenarios):
-        progress = (i + 1) / len(scenarios)
-        progress_bar.progress(progress)
-        status_text.text(f"执行中: [{i+1}/{len(scenarios)}] {case.test_item[:40]}")
+        if "/auth/login" in page.url:
+            st.write("需要登录，启动自动登录...")
+            from scripts.explore_utils import do_login
+            if not do_login(page, context):
+                st.error("登录失败")
+                browser.close()
+                pw.stop()
+                return
+        st.write("✅ 登录成功")
+        status.update(label="✅ 登录完成", state="complete")
 
-        try:
-            page.goto(target_url, wait_until="load", timeout=15000)
-            page.wait_for_timeout(2000)
-        except:
-            pass
+    # Phase 3: Explore pages
+    with st.status("🔍 探索页面...", expanded=True) as status:
+        progress = st.progress(0)
+        from src.explorers.vision_explorer import VisionExplorer
+        from src.explorers.test_designer import TestDesigner
+        from scripts.explore_utils import close_any_dialog
 
-        exec_result = executor.execute(case, runner_mode="hybrid", page=page)
-        result = exec_result["result"]
+        vision = VisionExplorer(headless=False)
+        designer = TestDesigner()
+        store = KnowledgeGraphStore(db_path=str(PROJECT_ROOT / "data" / "site_map.db"))
 
-        results.append({
-            "case_id": case.case_id,
-            "test_item": case.test_item,
-            "priority": case.priority,
-            "result": result.result,
-            "runner": result.runner_used,
-            "steps": len(result.step_results),
-            "passed": sum(1 for s in result.step_results if s.result == "通过"),
-        })
+        # Discover sidebar links
+        sidebar_links = page.evaluate("""() => {
+            const links = [];
+            document.querySelectorAll('li.vben-menu-item').forEach(el => {
+                const text = el.innerText.trim().split('\\n')[0].trim();
+                if (text && text.length < 30) links.push(text);
+            });
+            return links;
+        }""")[:max_pages]
 
-    # Cleanup
+        st.write(f"发现 {len(sidebar_links)} 个侧边栏链接")
+        pages_analyzed = 0
+        all_results = []
+
+        for i, link_text in enumerate(sidebar_links):
+            progress.progress((i + 1) / len(sidebar_links))
+            st.write(f"[{i+1}/{len(sidebar_links)}] {link_text}")
+
+            try:
+                # Click sidebar link
+                loc = page.get_by_text(link_text, exact=False).first
+                if loc.is_visible():
+                    loc.click()
+                    page.wait_for_timeout(2500)
+                    close_any_dialog(page, timeout=500)
+
+                    if "/auth/login" in page.url:
+                        st.write("  需要重新登录...")
+                        page.goto(url, wait_until="load", timeout=15000)
+                        page.wait_for_timeout(3000)
+                        continue
+
+                    # Screenshot + VL analyze
+                    screenshot = page.screenshot()
+                    import base64
+                    screenshot_b64 = base64.b64encode(screenshot).decode("utf-8")
+
+                    prompt = vision.build_analysis_prompt(page.url, [])
+                    analysis = vision.call_vl(screenshot_b64, prompt)
+
+                    if analysis:
+                        page_type = analysis.get("page_type", "unknown")
+                        elements = analysis.get("visible_elements", [])
+                        anomalies = analysis.get("anomalies", [])
+                        summary = analysis.get("page_summary", "")
+
+                        store.add_page_node(
+                            url=page.url, title=link_text, page_type=page_type,
+                            element_count=len(elements),
+                            depth_score=vision.calculate_depth_score(len(elements)),
+                        )
+
+                        cases = designer.design_cases_from_snapshot(analysis)
+                        for case in cases:
+                            store.add_test_case(
+                                name=case.get("name", ""), priority=case.get("priority", "P1"),
+                                source="exploration",
+                                steps_json=json.dumps(case.get("steps", []), ensure_ascii=False),
+                                exploration_path=json.dumps([link_text], ensure_ascii=False),
+                                page_url=page.url,
+                            )
+
+                        all_results.append({
+                            "page": link_text, "url": page.url, "type": page_type,
+                            "elements": len(elements), "anomalies": len(anomalies),
+                            "cases": len(cases), "summary": summary,
+                        })
+                        pages_analyzed += 1
+                        st.write(f"  ✅ {page_type} | {len(elements)} 元素 | {len(cases)} 用例 | {len(anomalies)} 异常")
+                    else:
+                        st.write(f"  ⚠️ VL 分析失败")
+            except Exception as e:
+                st.write(f"  ❌ 错误: {str(e)[:60]}")
+
+        status.update(label=f"✅ 探索完成: {pages_analyzed} 页面", state="complete")
+
+    # Phase 4: Summary
     browser.close()
     pw.stop()
-    case_store.close()
-    execution_store.close()
-    pokb.close()
+    store.close()
 
-    progress_bar.progress(1.0)
-    status_text.text("执行完成!")
-
-    # Display results
-    with results_container:
-        st.subheader("执行结果")
-
-        passed = sum(1 for r in results if r["result"] == "通过")
-        failed = sum(1 for r in results if r["result"] == "失败")
-        total = len(results)
-
-        col1, col2, col3, col4 = st.columns(4)
-        col1.metric("总场景", total)
-        col2.metric("通过", passed)
-        col3.metric("失败", failed)
-        col4.metric("通过率", f"{passed/total*100:.0f}%" if total > 0 else "0%")
-
-        for r in results:
-            status = "✅" if r["result"] == "通过" else "❌"
-            st.markdown(
-                f"{status} **{r['case_id']}** | {r['test_item'][:30]} | "
-                f"{r['passed']}/{r['steps']} steps | {r['runner']}"
-            )
-
-
-def _display_exploration_result(result):
-    """Display exploration results."""
     st.divider()
     st.subheader("探索结果")
 
-    if result.get("error"):
-        st.error(f"探索出错: {result['error']}")
+    col1, col2, col3 = st.columns(3)
+    col1.metric("分析页面", pages_analyzed)
+    total_cases = sum(r.get("cases", 0) for r in all_results)
+    col2.metric("生成用例", total_cases)
+    total_anomalies = sum(r.get("anomalies", 0) for r in all_results)
+    col3.metric("发现异常", total_anomalies)
+
+    if all_results:
+        st.dataframe(
+            [{"页面": r["page"], "类型": r["type"], "元素": r["elements"],
+              "用例": r["cases"], "异常": r["anomalies"]} for r in all_results],
+            use_container_width=True,
+        )
+
+    st.success(f"探索完成！{pages_analyzed} 个页面已分析，{total_cases} 个用例已设计。")
+
+
+# ══════════════════════════════════════════════════════════════
+# Tab 2: 探索地图
+# ══════════════════════════════════════════════════════════════
+
+def _show_map_tab():
+    st.subheader("探索地图")
+
+    db_path = str(PROJECT_ROOT / "data" / "site_map.db")
+    if not os.path.exists(db_path):
+        st.info("暂无探索数据。请先在「新建探索」中运行一次探索。")
         return
 
-    # Metrics
-    col1, col2, col3, col4 = st.columns(4)
-    col1.metric("访问页面", result.get("pages_visited", 0))
-    col2.metric("发现交互", len(result.get("interactions", [])))
-    col3.metric("生成场景", len(result.get("scenarios", [])))
-    col4.metric("保存用例", len(result.get("saved_cases", [])))
+    from src.storage.knowledge_graph_store import KnowledgeGraphStore
+    store = KnowledgeGraphStore(db_path=db_path)
+    pages = store.list_all_pages()
+    store.close()
 
-    # Page analysis
-    if result.get("analysis"):
-        with st.expander("📊 页面分析", expanded=True):
-            analysis = result["analysis"]
-            col1, col2, col3 = st.columns(3)
-            col1.metric("页面类型", analysis.get("page_type", ""))
-            col2.metric("复杂度", f"{analysis.get('complexity_score', 0):.2f}")
-            col3.metric("元素数", analysis.get("element_count", 0))
+    if not pages:
+        st.info("暂无页面数据")
+        return
 
-    # Interactions
-    if result.get("interactions"):
-        with st.expander(f"🔗 发现的交互 ({len(result['interactions'])})"):
-            for inter in result["interactions"][:20]:
-                st.markdown(f"- **{inter.get('name', '')}** ({inter.get('action_type', '')})")
+    # Stats
+    col1, col2, col3 = st.columns(3)
+    col1.metric("总页面", len(pages))
+    types = {}
+    for p in pages:
+        t = p.get("page_type", "unknown")
+        types[t] = types.get(t, 0) + 1
+    col2.metric("已分析", sum(1 for p in pages if p.get("page_type") != "unknown"))
+    col3.metric("类型数", len(types))
 
-    # Dependencies
-    if result.get("dependencies"):
-        with st.expander(f"🔗 交互依赖 ({len(result['dependencies'])})"):
-            for dep in result["dependencies"][:10]:
-                st.markdown(f"- {dep.get('source', '')} → {dep.get('target', '')} ({dep.get('dependency_type', '')})")
+    # Type distribution
+    if types:
+        st.bar_chart(types)
 
-    # Scenarios
-    if result.get("scenarios"):
-        with st.expander(f"📝 生成的测试场景 ({len(result['scenarios'])})", expanded=True):
-            for sc in result["scenarios"]:
-                name = sc.get("name", "")
-                priority = sc.get("priority", "")
-                steps = sc.get("steps", [])
-                st.markdown(f"**[{priority}] {name}** ({len(steps)} 步)")
-                for s in steps[:3]:
-                    action = s.get("action", "")
-                    st.markdown(f"  - {s.get('step', '?')}. {action[:50]}")
-                if len(steps) > 3:
-                    st.caption(f"  ... 还有 {len(steps)-3} 步")
-
-    # Saved cases
-    if result.get("saved_cases"):
-        st.success(f"已保存 {len(result['saved_cases'])} 个场景到用例库")
-        st.caption(f"用例编号: {', '.join(result['saved_cases'])}")
-
-    # Report export
-    st.divider()
-    st.subheader("导出报告")
-    col1, col2 = st.columns(2)
-    with col1:
-        json_data = json.dumps(result, ensure_ascii=False, indent=2)
-        st.download_button(
-            "📥 导出 JSON",
-            json_data,
-            file_name="exploration_result.json",
-            mime="application/json",
-            key="export_explore_json",
-        )
-    with col2:
-        html_content = _generate_exploration_html_report(result)
-        st.download_button(
-            "📥 导出 HTML",
-            html_content,
-            file_name="exploration_report.html",
-            mime="text/html",
-            key="export_explore_html",
-        )
+    # Page list
+    st.dataframe(
+        [{"标题": p["title"], "类型": p["page_type"], "元素数": p["element_count"],
+          "URL": p["url"][:60]} for p in pages],
+        use_container_width=True,
+    )
 
 
-def _generate_exploration_html_report(result):
-    """Generate an HTML report from exploration results."""
-    pages = result.get("pages_visited", 0)
-    interactions = len(result.get("interactions", []))
-    scenarios = result.get("scenarios", [])
-    saved = len(result.get("saved_cases", []))
+# ══════════════════════════════════════════════════════════════
+# Tab 3: 测试报告
+# ══════════════════════════════════════════════════════════════
 
-    scenarios_html = ""
-    for sc in scenarios:
-        steps_html = "".join(
-            f"<li>{s.get('step', '?')}. {s.get('action', '')}</li>"
-            for s in sc.get("steps", [])
-        )
-        scenarios_html += f"""
-        <div class="scenario">
-            <h4>[{sc.get('priority', '')}] {sc.get('name', '')}</h4>
-            <p>{sc.get('description', '')}</p>
-            <ol>{steps_html}</ol>
-        </div>"""
+def _show_report_tab():
+    st.subheader("测试报告")
 
-    return f"""<!DOCTYPE html>
-<html lang="zh-CN">
-<head>
-<meta charset="UTF-8">
-<title>探索性测试报告</title>
-<style>
-body {{ font-family: sans-serif; max-width: 900px; margin: 0 auto; padding: 20px; }}
-h1 {{ color: #333; }}
-.metric {{ display: inline-block; text-align: center; padding: 15px 25px; margin: 5px;
-           background: #f0f2f6; border-radius: 8px; }}
-.metric .value {{ font-size: 24px; font-weight: bold; }}
-.metric .label {{ font-size: 12px; color: #666; }}
-.scenario {{ background: #f9f9f9; padding: 12px; margin: 8px 0; border-radius: 6px; border-left: 4px solid #4CAF50; }}
-</style>
-</head>
-<body>
-<h1>🔬 探索性测试报告</h1>
-<div class="metrics">
-  <div class="metric"><div class="value">{pages}</div><div class="label">访问页面</div></div>
-  <div class="metric"><div class="value">{interactions}</div><div class="label">发现交互</div></div>
-  <div class="metric"><div class="value">{len(scenarios)}</div><div class="label">生成场景</div></div>
-  <div class="metric"><div class="value">{saved}</div><div class="label">保存用例</div></div>
-</div>
-<h2>测试场景</h2>
-{scenarios_html if scenarios_html else "<p>暂无场景</p>"}
-</body>
-</html>"""
+    reports_dir = PROJECT_ROOT / "data" / "exploration_results"
+    reports = sorted(reports_dir.glob("*_execution_report.json"), reverse=True)
+
+    if not reports:
+        st.info("暂无执行报告。请先运行探索和用例执行。")
+        return
+
+    # Report selector
+    report_names = [r.name for r in reports[:10]]
+    selected = st.selectbox("选择报告", report_names)
+
+    if selected:
+        report_path = reports_dir / selected
+        latest = json.loads(report_path.read_text(encoding="utf-8"))
+
+        # Stats
+        col1, col2, col3, col4 = st.columns(4)
+        col1.metric("总用例", latest.get("total_cases", 0))
+        col2.metric("已执行", latest.get("executed", 0))
+        col3.metric("通过", latest.get("passed", 0))
+        col4.metric("通过率", latest.get("pass_rate", "N/A"))
+
+        # Results table
+        results = latest.get("results", [])
+        if results:
+            # Filters
+            col_a, col_b = st.columns(2)
+            with col_a:
+                pri_filter = st.multiselect("按优先级", ["P0", "P1", "P2"], default=["P0", "P1", "P2"])
+            with col_b:
+                status_filter = st.multiselect("按状态", ["pass", "fail"], default=["pass", "fail"])
+
+            filtered = [r for r in results
+                       if r.get("priority", "P1") in pri_filter
+                       and r.get("status", "pass") in status_filter]
+
+            st.dataframe(
+                [{"页面": r.get("page", ""), "用例": r.get("name", ""), "优先级": r.get("priority", ""),
+                  "状态": "✅" if r.get("status") == "pass" else "❌"} for r in filtered],
+                use_container_width=True,
+            )
+
+            # Export
+            st.download_button(
+                "📥 导出 JSON",
+                json.dumps(latest, ensure_ascii=False, indent=2),
+                file_name=f"report_{selected}",
+                mime="application/json",
+            )
