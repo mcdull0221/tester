@@ -39,7 +39,7 @@ def _show_explore_tab():
     st.markdown("**Step 1: 需求来源**")
     source = st.radio(
         "选择需求来源",
-        ["📄 文件上传", "🔗 Stitch MCP", "🎨 Figma MCP", "🐱 Calicat MCP"],
+        ["📄 文件上传", "🔗 Stitch", "🎨 Figma", "🐱 Calicat"],
         horizontal=True,
         label_visibility="collapsed",
     )
@@ -52,25 +52,31 @@ def _show_explore_tab():
         if uploaded:
             text_content = uploaded.read().decode("utf-8", errors="replace")
             st.success(f"已上传: {uploaded.name} ({len(text_content)} 字符)")
-    elif source == "🔗 Stitch MCP":
-        stitch_url = st.text_input(
-            "Stitch 屏幕 URL",
-            placeholder="https://stitch.withgoogle.com/project/.../screen/...",
-            help="粘贴 Stitch 项目中某个屏幕的 URL",
-        )
-        stitch_key = st.text_input(
-            "Stitch API Key",
-            type="password",
-            value=os.getenv("STITCH_API_KEY", ""),
-            help="从 Stitch 设置中获取 API Key",
+    elif source == "🔗 Stitch":
+        stitch_input = st.text_area(
+            "Stitch 设计稿指令",
+            height=150,
+            placeholder="粘贴 Stitch 指令，例如：\n\n## Stitch Instructions\nGet the images and code for:\n## Project\nTitle: Page Hierarchy Generator\nID: 13341788498085832453\n## Screens:\n1. 新增网点管理页面\n    ID: 52478a39197b4759b974ef2b31b4896f",
+            help="从 Stitch 复制完整指令粘贴到这里",
         )
 
-        if stitch_url and stitch_key:
-            # Parse URL to extract project_id and screen_id
+        # Auto-load API key from env
+        stitch_key = os.getenv("STITCH_API_KEY", "")
+        if stitch_key:
+            st.success("✅ Stitch API Key 已配置")
+        else:
+            stitch_key = st.text_input("Stitch API Key", type="password",
+                                        help="从 Stitch 设置中获取")
+
+        if stitch_input and stitch_key:
+            # Parse project_id and screen_id from the pasted instructions
             import re
-            match = re.search(r'project/(\d+).*?screen/([a-f0-9]+)', stitch_url)
-            if match:
-                project_id, screen_id = match.group(1), match.group(2)
+            pid_match = re.search(r'ID:\s*(\d{10,})', stitch_input)
+            sid_match = re.search(r'ID:\s*([a-f0-9]{32})', stitch_input)
+
+            if pid_match and sid_match:
+                project_id = pid_match.group(1)
+                screen_id = sid_match.group(1)
                 st.info(f"项目: {project_id} | 屏幕: {screen_id[:8]}...")
 
                 if st.button("📥 获取 Stitch 设计稿", key="fetch_stitch"):
@@ -90,8 +96,12 @@ def _show_explore_tab():
                         st.image(sd["screenshot_path"], caption=sd["title"], use_container_width=True)
                     text_content = sd.get("content", "")
                     st.expander("设计规格", expanded=False).markdown(sd.get("prompt", ""))
-            else:
-                st.warning("URL 格式不正确，请粘贴完整的 Stitch 屏幕 URL")
+            elif not pid_match:
+                st.warning("未找到项目 ID（格式: ID: 数字）")
+            elif not sid_match:
+                st.warning("未找到屏幕 ID（格式: ID: 32位hex）")
+        elif stitch_input and not stitch_key:
+            st.warning("请配置 Stitch API Key")
     elif source == "🎨 Figma MCP":
         mcp_url = st.text_input("Figma 文件 URL", placeholder="https://www.figma.com/file/...")
     elif source == "🐱 Calicat MCP":
