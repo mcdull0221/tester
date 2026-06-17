@@ -53,7 +53,45 @@ def _show_explore_tab():
             text_content = uploaded.read().decode("utf-8", errors="replace")
             st.success(f"已上传: {uploaded.name} ({len(text_content)} 字符)")
     elif source == "🔗 Stitch MCP":
-        mcp_url = st.text_input("Stitch 项目 URL", placeholder="https://stitch.withgoogle.com/project/...")
+        stitch_url = st.text_input(
+            "Stitch 屏幕 URL",
+            placeholder="https://stitch.withgoogle.com/project/.../screen/...",
+            help="粘贴 Stitch 项目中某个屏幕的 URL",
+        )
+        stitch_key = st.text_input(
+            "Stitch API Key",
+            type="password",
+            value=os.getenv("STITCH_API_KEY", ""),
+            help="从 Stitch 设置中获取 API Key",
+        )
+
+        if stitch_url and stitch_key:
+            # Parse URL to extract project_id and screen_id
+            import re
+            match = re.search(r'project/(\d+).*?screen/([a-f0-9]+)', stitch_url)
+            if match:
+                project_id, screen_id = match.group(1), match.group(2)
+                st.info(f"项目: {project_id} | 屏幕: {screen_id[:8]}...")
+
+                if st.button("📥 获取 Stitch 设计稿", key="fetch_stitch"):
+                    with st.spinner("正在从 Stitch 获取设计稿..."):
+                        try:
+                            from src.integrations.stitch_client import fetch_screen_as_requirement
+                            stitch_data = fetch_screen_as_requirement(
+                                project_id, screen_id, api_key=stitch_key)
+                            st.session_state["stitch_data"] = stitch_data
+                        except Exception as e:
+                            st.error(f"获取失败: {e}")
+
+                if "stitch_data" in st.session_state:
+                    sd = st.session_state["stitch_data"]
+                    st.success(f"已获取: {sd['title']}")
+                    if sd.get("screenshot_path") and os.path.exists(sd["screenshot_path"]):
+                        st.image(sd["screenshot_path"], caption=sd["title"], use_container_width=True)
+                    text_content = sd.get("content", "")
+                    st.expander("设计规格", expanded=False).markdown(sd.get("prompt", ""))
+            else:
+                st.warning("URL 格式不正确，请粘贴完整的 Stitch 屏幕 URL")
     elif source == "🎨 Figma MCP":
         mcp_url = st.text_input("Figma 文件 URL", placeholder="https://www.figma.com/file/...")
     elif source == "🐱 Calicat MCP":
