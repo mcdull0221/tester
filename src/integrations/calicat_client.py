@@ -17,17 +17,37 @@ MCP_AUTH_DIR = Path.home() / ".mcp-auth" / "mcp-remote-0.1.37"
 
 def _find_token() -> str:
     """Find Calicat access token from mcp-remote auth files."""
-    if not MCP_AUTH_DIR.exists():
-        return ""
+    # Search multiple possible locations
+    search_dirs = [
+        MCP_AUTH_DIR,
+        Path.home() / ".mcp-auth" / "mcp-remote-0.1.37",
+        Path.home() / ".mcp-auth",
+    ]
 
-    for token_file in MCP_AUTH_DIR.glob("*_tokens.json"):
-        try:
-            data = json.loads(token_file.read_text(encoding="utf-8"))
-            token = data.get("access_token", "")
-            if token:
-                return token
-        except:
-            pass
+    for auth_dir in search_dirs:
+        if not auth_dir.exists():
+            continue
+        for token_file in auth_dir.glob("*_tokens.json"):
+            try:
+                data = json.loads(token_file.read_text(encoding="utf-8"))
+                token = data.get("access_token", "")
+                if token:
+                    logger.debug(f"[Calicat] Found token in {token_file}")
+                    return token
+            except:
+                pass
+        # Also check subdirectories
+        for subdir in auth_dir.iterdir():
+            if subdir.is_dir():
+                for token_file in subdir.glob("*_tokens.json"):
+                    try:
+                        data = json.loads(token_file.read_text(encoding="utf-8"))
+                        token = data.get("access_token", "")
+                        if token:
+                            logger.debug(f"[Calicat] Found token in {token_file}")
+                            return token
+                    except:
+                        pass
     return ""
 
 
@@ -126,7 +146,8 @@ def get_page_list(file_id: str, token: str = "") -> list[dict]:
     """Get list of design pages in a file."""
     t = token or _find_token()
     if not t:
-        raise ValueError("No Calicat token found")
+        logger.warning("[Calicat] No token found for get_page_list")
+        return []
 
     result = _call_mcp("tools/call", {
         "name": "get_design_page_list",
@@ -140,9 +161,12 @@ def get_page_list(file_id: str, token: str = "") -> list[dict]:
             try:
                 data = json.loads(text)
                 inner = data.get("result") or {}
-                return inner.get("page_list", [])
-            except:
-                pass
+                pages = inner.get("page_list", [])
+                logger.info(f"[Calicat] get_page_list: {len(pages)} pages")
+                return pages
+            except Exception as e:
+                logger.error(f"[Calicat] get_page_list parse error: {e}")
+    logger.warning(f"[Calicat] get_page_list: no content in response")
     return []
 
 
