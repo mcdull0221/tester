@@ -128,8 +128,87 @@ def _show_explore_tab():
             st.warning("请配置 Stitch API Key")
     elif source == "🎨 Figma MCP":
         mcp_url = st.text_input("Figma 文件 URL", placeholder="https://www.figma.com/file/...")
-    elif source == "🐱 Calicat MCP":
-        mcp_url = st.text_input("Calicat 原型 URL", placeholder="https://www.calicat.cn/design/...")
+    elif source == "🐱 Calicat":
+        calicat_url = st.text_input(
+            "Calicat 设计稿 URL",
+            placeholder="https://www.calicat.cn/design/2061994077920542720?node-id=...",
+            help="粘贴 Calicat 设计稿链接",
+        )
+
+        # Check token availability
+        from src.integrations.calicat_client import _find_token, parse_file_id_from_url, parse_layer_id_from_url
+        token = _find_token()
+        if token:
+            st.success("✅ Calicat Token 已配置")
+        else:
+            st.warning("未找到 Calicat Token。请运行: `npx -y mcp-remote@latest https://www.calicat.cn/mcp`")
+
+        if calicat_url and token:
+            file_id = parse_file_id_from_url(calicat_url)
+            layer_id = parse_layer_id_from_url(calicat_url)
+
+            if file_id:
+                st.info(f"文件 ID: {file_id}" + (f" | 层级 ID: {layer_id[:8]}..." if layer_id else ""))
+
+                if st.button("📥 获取 Calicat 设计稿", key="fetch_calicat"):
+                    with st.spinner("正在从 Calicat 获取设计数据..."):
+                        try:
+                            from src.integrations.calicat_client import get_meta_data, get_design_data, get_screenshots
+                            from src.integrations.calicat_client import extract_requirements_from_design
+
+                            # Get page list
+                            from src.integrations.calicat_client import get_page_list
+                            pages = get_page_list(file_id, token)
+                            st.write(f"页面数: {len(pages)}")
+
+                            # Get design data
+                            target_layer = layer_id or (pages[0]["layer_id"] if pages else "")
+                            if target_layer:
+                                design = get_design_data(file_id, target_layer, token)
+                                requirements = extract_requirements_from_design(design)
+
+                                # Get screenshots
+                                screenshots = get_screenshots(file_id, [target_layer], token)
+
+                                st.session_state["calicat_data"] = {
+                                    "design": design,
+                                    "requirements": requirements,
+                                    "screenshots": screenshots,
+                                    "pages": pages,
+                                }
+                        except Exception as e:
+                            st.error(f"获取失败: {e}")
+
+                if "calicat_data" in st.session_state:
+                    cd = st.session_state["calicat_data"]
+                    pages_list = cd.get("pages", [])
+                    reqs = cd.get("requirements", {})
+                    screenshots = cd.get("screenshots", [])
+
+                    st.success(f"已获取 {len(pages_list)} 个页面")
+
+                    # Show screenshots as thumbnails
+                    if screenshots:
+                        cols = st.columns(min(len(screenshots), 3))
+                        for i, url in enumerate(screenshots[:3]):
+                            with cols[i]:
+                                st.image(url, width=300)
+
+                    # Show extracted requirements
+                    st.markdown(f"**UI 元素**: {reqs.get('element_count', 0)} 个")
+                    st.markdown(f"**导航项**: {reqs.get('navigation', [])}")
+                    st.markdown(f"**表单字段**: {reqs.get('form_fields', [])}")
+
+                    # Build text content from design
+                    design_text = f"Calicat 设计稿 ({len(pages_list)} 页面)\n\n"
+                    design_text += f"导航: {', '.join(reqs.get('navigation', []))}\n"
+                    design_text += f"表单字段: {', '.join(reqs.get('form_fields', []))}\n"
+                    design_text += f"UI 元素数: {reqs.get('element_count', 0)}\n"
+                    text_content = design_text
+            else:
+                st.warning("URL 中未找到文件 ID")
+        elif calicat_url and not token:
+            st.warning("请先配置 Calicat Token")
 
     # Step 2: Platform URL
     st.markdown("**Step 2: 平台 URL**")
