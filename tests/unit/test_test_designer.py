@@ -29,3 +29,19 @@ class TestCaseDesigner:
         designer = CaseDesigner(llm_api_key="test")
         designer.record_exploration_result("https://example.com/list", "click", "创建", True)
         assert len(designer.get_results_for_page("https://example.com/list")) == 1
+
+    def test_design_case_with_requirement(self):
+        designer = CaseDesigner(llm_api_key="test")
+        snapshot = {
+            "page_type": "form",
+            "elements": [{"type": "input", "text": "网点名称"}],
+            "suggested_actions": [{"action": "fill", "target": "网点名称", "value": "test"}],
+        }
+        requirement = {
+            "content": "新增网点管理页面，包含代理商、区域、名称等字段",
+            "functional_points": ["用户可以新增网点", "网点名称必填"],
+        }
+        cases = designer.design_cases_from_snapshot(snapshot, requirement=requirement)
+        assert len(cases) > 0
+        # Check that requirement_ref is populated
+        assert any(c.get("requirement_ref") for c in cases)

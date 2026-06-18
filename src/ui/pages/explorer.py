@@ -293,7 +293,7 @@ def _run_exploration(url, text_content, mcp_url, source, depth, max_pages):
                             depth_score=vision.calculate_depth_score(len(elements)),
                         )
 
-                        cases = designer.design_cases_from_snapshot(analysis)
+                        cases = designer.design_cases_from_snapshot(analysis, requirement=req)
                         for case in cases:
                             store.add_test_case(
                                 name=case.get("name", ""), priority=case.get("priority", "P1"),
@@ -338,6 +338,11 @@ def _run_exploration(url, text_content, mcp_url, source, depth, max_pages):
               "用例": r["cases"], "异常": r["anomalies"]} for r in all_results],
             width="stretch",
         )
+
+    # Show requirements used
+    if text_content:
+        with st.expander("📋 本次使用的需求内容", expanded=False):
+            st.markdown(text_content[:2000])
 
     st.success(f"探索完成！{pages_analyzed} 个页面已分析，{total_cases} 个用例已设计。")
 
