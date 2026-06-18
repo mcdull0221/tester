@@ -45,7 +45,11 @@ def _call_mcp(method: str, params: dict, token: str) -> dict:
         "Accept": "application/json",
     })
     resp = url_request.urlopen(req, timeout=60)
-    return json.loads(resp.read().decode("utf-8"))
+    data = json.loads(resp.read().decode("utf-8"))
+    # Ensure result is always a dict
+    if "result" not in data or data["result"] is None:
+        data["result"] = {}
+    return data
 
 
 def get_meta_data(file_id: str, token: str = "") -> dict:
@@ -135,7 +139,8 @@ def get_page_list(file_id: str, token: str = "") -> list[dict]:
         if text:
             try:
                 data = json.loads(text)
-                return data.get("result", {}).get("page_list", [])
+                inner = data.get("result") or {}
+                return inner.get("page_list", [])
             except:
                 pass
     return []

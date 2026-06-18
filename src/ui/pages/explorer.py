@@ -424,10 +424,11 @@ def _run_exploration(url, text_content, mcp_url, source, depth, max_pages):
                 # Phase D: Record results
                 exec_pass = sum(1 for r in exec_results if r["success"])
                 exec_total = len(exec_results)
+                req_cases = sum(1 for c in cases if c.get("requirement_ref"))
                 all_results.append({
                     "page": link_text, "url": page.url, "type": page_type,
                     "elements": len(elements), "anomalies": len(anomalies),
-                    "cases": len(cases), "summary": summary,
+                    "cases": len(cases), "req_guided": req_cases, "summary": summary,
                     "executed": exec_total, "exec_pass": exec_pass,
                 })
                 pages_analyzed += 1
@@ -468,6 +469,12 @@ def _run_exploration(url, text_content, mcp_url, source, depth, max_pages):
     if text_content:
         with st.expander("📋 本次使用的需求内容", expanded=False):
             st.markdown(text_content[:2000])
+
+        # Show requirement-guided vs exploratory breakdown
+        if all_results:
+            total_req_cases = sum(1 for r in all_results if r.get("req_guided", 0) > 0)
+            total_explore_cases = sum(r.get("cases", 0) for r in all_results) - total_req_cases
+            st.info(f"需求引导用例: {total_req_cases} | 探索性用例: {total_explore_cases}")
 
     st.success(f"探索完成！{pages_analyzed} 个页面已分析，{total_cases} 个用例已设计。")
 
