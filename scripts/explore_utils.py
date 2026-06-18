@@ -499,3 +499,86 @@ if __name__ == "__main__":
         print(f"  '{original}' -> '{norm}' (expected '{normalized}'): {'OK' if norm == normalized else 'MISMATCH'}")
     
     print("Done!")
+
+
+# ============================================================
+# Auto-login with CDP slider captcha
+# ============================================================
+
+def do_login(page, context):
+    """Auto-login to TianXuan SPA using CDP slider captcha automation.
+
+    Flow: Super tenant -> ***REMOVED*** -> drag slider to right end -> login
+    Returns: True if login succeeded, False otherwise.
+    """
+    import math
+
+    page.goto("https://app.example.com/#/auth/login", wait_until="load", timeout=15000)
+    page.wait_for_timeout(3000)
+    if '/auth/login' not in page.url:
+        return True  # Already logged in
+
+    logger.info("[do_login] Starting auto-login...")
+
+    # Step 1: Select tenant
+    try:
+        page.locator('button:has-text("Super")').click()
+        page.wait_for_timeout(1000)
+        opts = page.locator('[role="option"]')
+        if opts.count() > 0:
+            opts.first.click()
+            page.wait_for_timeout(500)
+    except:
+        pass
+
+    # Step 2: Fill credentials
+    page.locator('input[placeholder*="用户"]').first.fill('***REMOVED***')
+    page.wait_for_timeout(200)
+    page.locator('input[placeholder*="密码"]').fill('***REMOVED***')
+    page.wait_for_timeout(200)
+
+    # Step 3: Drag slider to right end via CDP
+    try:
+        cdp = context.new_cdp_session(page)
+        handle = page.locator('[name="captcha-action"]')
+        track = page.locator('#v-5-form-item')
+        hb = handle.bounding_box()
+        tb = track.bounding_box()
+
+        cx = hb['x'] + hb['width'] / 2
+        cy = hb['y'] + hb['height'] / 2
+        end_x = tb['x'] + tb['width'] - hb['width'] / 2 - 2
+        dist = end_x - cx
+
+        cdp.send("Input.dispatchMouseEvent", {"type": "mousePressed", "x": cx, "y": cy, "button": "left", "clickCount": 1})
+        page.wait_for_timeout(50)
+
+        for i in range(1, 81):
+            p = i / 80
+            e = (1 - math.cos(p * math.pi)) / 2
+            cdp.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": cx + dist * e, "y": cy + math.sin(p * math.pi * 6) * 1.5, "button": "left"})
+            page.wait_for_timeout(18)
+
+        page.wait_for_timeout(100)
+        cdp.send("Input.dispatchMouseEvent", {"type": "mouseReleased", "x": end_x, "y": cy, "button": "left", "clickCount": 1})
+        page.wait_for_timeout(2000)
+        cdp.detach()
+    except Exception as e:
+        logger.error(f"[do_login] Slider drag failed: {e}")
+        return False
+
+    # Step 4: Click login
+    page.locator('button:has-text("登录")').click()
+    page.wait_for_timeout(5000)
+
+    if '/auth/login' not in page.url:
+        # Save auth state
+        try:
+            auth_path = PROJECT_ROOT / "data" / "auth_state.json"
+            auth_path.write_text(json.dumps(context.storage_state(), ensure_ascii=False, indent=2), encoding="utf-8")
+            logger.info("[do_login] Auth state saved")
+        except:
+            pass
+        return True
+
+    return False
