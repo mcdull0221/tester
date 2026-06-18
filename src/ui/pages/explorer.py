@@ -262,56 +262,94 @@ def _run_exploration(url, text_content, mcp_url, source, depth, max_pages):
             try:
                 # Click sidebar link
                 loc = page.get_by_text(link_text, exact=False).first
-                if loc.is_visible():
-                    loc.click()
-                    page.wait_for_timeout(2500)
-                    close_any_dialog(page, timeout=500)
+                if not loc.is_visible():
+                    continue
+                loc.click()
+                page.wait_for_timeout(2500)
+                close_any_dialog(page, timeout=500)
 
-                    if "/auth/login" in page.url or "/auth/qrcode-login" in page.url:
-                        st.write("  需要重新登录...")
-                        page.goto(url, wait_until="load", timeout=15000)
-                        page.wait_for_timeout(3000)
+                if "/auth/login" in page.url or "/auth/qrcode-login" in page.url:
+                    st.write("  需要重新登录...")
+                    page.goto(url, wait_until="load", timeout=15000)
+                    page.wait_for_timeout(3000)
+                    continue
+
+                # Phase A: VL analysis — understand the page
+                screenshot = page.screenshot()
+                import base64
+                screenshot_b64 = base64.b64encode(screenshot).decode("utf-8")
+
+                prompt = vision.build_analysis_prompt(page.url, [])
+                analysis = vision.call_vl(screenshot_b64, prompt)
+
+                if not analysis:
+                    st.write(f"  ⚠️ VL 分析失败")
+                    continue
+
+                page_type = analysis.get("page_type", "unknown")
+                elements = analysis.get("visible_elements", [])
+                anomalies = analysis.get("anomalies", [])
+                suggested = analysis.get("suggested_actions", [])
+                summary = analysis.get("page_summary", "")
+
+                store.add_page_node(
+                    url=page.url, title=link_text, page_type=page_type,
+                    element_count=len(elements),
+                    depth_score=vision.calculate_depth_score(len(elements)),
+                )
+
+                # Phase B: Design cases — both requirement-guided and exploratory
+                cases = designer.design_cases_from_snapshot(analysis, requirement=req)
+                for case in cases:
+                    km.knowledge_graph.add_test_case(
+                        name=case.get("name", ""), priority=case.get("priority", "P1"),
+                        source="exploration",
+                        steps_json=json.dumps(case.get("steps", []), ensure_ascii=False),
+                        exploration_path=json.dumps([link_text], ensure_ascii=False),
+                        page_url=page.url)
+
+                # Phase C: Execute actions — actually interact with the page
+                st.write(f"  📊 {page_type} | {len(elements)} 元素 | {len(cases)} 用例")
+                exec_results = []
+
+                for j, action in enumerate(suggested[:3], 1):
+                    action_type = action.get("action", "")
+                    target = action.get("target", "")
+                    value = action.get("value", "")
+
+                    # Skip unsupported action types
+                    if action_type in ("drag", "debug", "scan"):
                         continue
 
-                    # Screenshot + VL analyze
-                    screenshot = page.screenshot()
-                    import base64
-                    screenshot_b64 = base64.b64encode(screenshot).decode("utf-8")
+                    action_dict = {"action": action_type, "target": target, "value": value}
+                    result = executor.execute_action(action_dict)
+                    success = result.get("success", False)
+                    exec_results.append({"action": action_type, "target": target, "success": success})
 
-                    prompt = vision.build_analysis_prompt(page.url, [])
-                    analysis = vision.call_vl(screenshot_b64, prompt)
-
-                    if analysis:
-                        page_type = analysis.get("page_type", "unknown")
-                        elements = analysis.get("visible_elements", [])
-                        anomalies = analysis.get("anomalies", [])
-                        summary = analysis.get("page_summary", "")
-
-                        store.add_page_node(
-                            url=page.url, title=link_text, page_type=page_type,
-                            element_count=len(elements),
-                            depth_score=vision.calculate_depth_score(len(elements)),
-                        )
-
-                        cases = designer.design_cases_from_snapshot(analysis, requirement=req)
-                        for case in cases:
-                            store.add_test_case(
-                                name=case.get("name", ""), priority=case.get("priority", "P1"),
-                                source="exploration",
-                                steps_json=json.dumps(case.get("steps", []), ensure_ascii=False),
-                                exploration_path=json.dumps([link_text], ensure_ascii=False),
-                                page_url=page.url,
-                            )
-
-                        all_results.append({
-                            "page": link_text, "url": page.url, "type": page_type,
-                            "elements": len(elements), "anomalies": len(anomalies),
-                            "cases": len(cases), "summary": summary,
-                        })
-                        pages_analyzed += 1
-                        st.write(f"  ✅ {page_type} | {len(elements)} 元素 | {len(cases)} 用例 | {len(anomalies)} 异常")
+                    if success:
+                        st.write(f"    ✅ {action_type} → {target}")
                     else:
-                        st.write(f"  ⚠️ VL 分析失败")
+                        st.write(f"    ❌ {action_type} → {target}: {result.get('error', '')[:50]}")
+
+                    # Recovery: close dialogs, navigate back if needed
+                    close_any_dialog(page, timeout=1000)
+                    wait_for_page_stable(page)
+                    if page.url != url:
+                        page.goto(url, wait_until="load", timeout=15000)
+                        page.wait_for_timeout(2000)
+
+                # Phase D: Record results
+                exec_pass = sum(1 for r in exec_results if r["success"])
+                exec_total = len(exec_results)
+                all_results.append({
+                    "page": link_text, "url": page.url, "type": page_type,
+                    "elements": len(elements), "anomalies": len(anomalies),
+                    "cases": len(cases), "summary": summary,
+                    "executed": exec_total, "exec_pass": exec_pass,
+                })
+                pages_analyzed += 1
+                st.write(f"  → 执行 {exec_pass}/{exec_total} 成功")
+
             except Exception as e:
                 st.write(f"  ❌ 错误: {str(e)[:60]}")
 
@@ -325,17 +363,21 @@ def _run_exploration(url, text_content, mcp_url, source, depth, max_pages):
     st.divider()
     st.subheader("探索结果")
 
-    col1, col2, col3 = st.columns(3)
+    col1, col2, col3, col4 = st.columns(4)
     col1.metric("分析页面", pages_analyzed)
     total_cases = sum(r.get("cases", 0) for r in all_results)
     col2.metric("生成用例", total_cases)
+    total_exec = sum(r.get("executed", 0) for r in all_results)
+    total_pass = sum(r.get("exec_pass", 0) for r in all_results)
+    col3.metric("执行操作", f"{total_pass}/{total_exec}")
     total_anomalies = sum(r.get("anomalies", 0) for r in all_results)
-    col3.metric("发现异常", total_anomalies)
+    col4.metric("发现异常", total_anomalies)
 
     if all_results:
         st.dataframe(
             [{"页面": r["page"], "类型": r["type"], "元素": r["elements"],
-              "用例": r["cases"], "异常": r["anomalies"]} for r in all_results],
+              "用例": r["cases"], "执行": f"{r.get('exec_pass',0)}/{r.get('executed',0)}",
+              "异常": r["anomalies"]} for r in all_results],
             width="stretch",
         )
 
