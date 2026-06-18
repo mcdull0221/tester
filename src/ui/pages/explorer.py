@@ -149,15 +149,15 @@ def _show_explore_tab():
 
             if file_id:
                 st.info(f"文件 ID: {file_id}" + (f" | 层级 ID: {layer_id[:8]}..." if layer_id else ""))
+                st.warning("⚠️ 前置条件：请先在 Calicat 浏览器中打开此设计稿，然后点击获取")
 
                 if st.button("📥 获取 Calicat 设计稿", key="fetch_calicat"):
                     with st.spinner("正在从 Calicat 获取设计数据..."):
                         try:
                             from src.integrations.calicat_client import get_meta_data, get_design_data, get_screenshots
-                            from src.integrations.calicat_client import extract_requirements_from_design
+                            from src.integrations.calicat_client import extract_requirements_from_design, get_page_list
 
                             # Get page list
-                            from src.integrations.calicat_client import get_page_list
                             pages = get_page_list(file_id, token)
                             st.write(f"页面数: {len(pages)}")
 
@@ -176,6 +176,10 @@ def _show_explore_tab():
                                     "screenshots": screenshots,
                                     "pages": pages,
                                 }
+                            else:
+                                st.warning("未找到可用的层级 ID")
+                        except Exception as e:
+                            st.error(f"获取失败: {e}（确认已在 Calicat 中打开文件）")
                         except Exception as e:
                             st.error(f"获取失败: {e}")
 
