@@ -160,6 +160,8 @@ def extract_requirements_from_design(design_data: dict) -> dict:
     form_fields = []
 
     def walk_node(node, depth=0):
+        if node is None:
+            return
         node_type = node.get("type", "")
         name = node.get("name", "")
         content = node.get("content", "")
@@ -182,9 +184,10 @@ def extract_requirements_from_design(design_data: dict) -> dict:
                 form_fields.append(name)
 
         # Recurse into children
-        children = node.get("children", [])
+        children = node.get("children", []) or []
         for child in children:
-            walk_node(child, depth + 1)
+            if child is not None:
+                walk_node(child, depth + 1)
 
     # Walk the design tree
     result = design_data.get("result", [])
