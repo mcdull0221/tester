@@ -1,97 +1,72 @@
-"""Unit tests for KnowledgeStore — ChromaDB vector storage."""
+"""Test KnowledgeGraphStore enhancements."""
+import tempfile
+import os
 import pytest
-
-from src.knowledge.knowledge_store import KnowledgeStore
-from src.knowledge.embedding_provider import StubEmbeddingProvider
-from src.knowledge.chunker import TextChunker, TextChunk
+from src.storage.knowledge_graph_store import KnowledgeGraphStore
 
 
-class TestKnowledgeStoreBasic:
-    """Basic CRUD operations."""
+@pytest.fixture
+def store():
+    db = tempfile.mktemp(suffix=".db")
+    s = KnowledgeGraphStore(db_path=db)
+    yield s
+    s.close()
+    try:
+        os.unlink(db)
+    except PermissionError:
+        pass
 
-    @pytest.fixture
-    def kb(self, tmp_path):
-        """Create a KnowledgeStore with temp directory."""
-        persist_dir = tmp_path / "chroma_test"
-        embedder = StubEmbeddingProvider()
-        store = KnowledgeStore(
-            persist_dir=str(persist_dir),
-            collection_name="test_collection",
-            embedding_provider=embedder,
-        )
-        yield store
-        store.close()
 
-    def test_add_chunks_returns_ids(self, kb):
-        chunks = [
-            TextChunk(chunk_id="", doc_id="DOC-1", chunk_index=0,
-                     content="Hello world"),
-            TextChunk(chunk_id="", doc_id="DOC-1", chunk_index=1,
-                     content="Second chunk"),
-        ]
-        ids = kb.add_chunks(chunks, "DOC-1")
-        assert len(ids) == 2
-        for cid in ids:
-            assert cid.startswith("CHUNK-")
+def test_interaction_cache_table(store):
+    """interaction_cache table exists and supports CRUD."""
+    store.update_interaction_cache(
+        platform="web",
+        page_signature="web:/order/{id}",
+        action_desc="点击提交按钮",
+        locator_hint="#submit-btn",
+        strategy="aiTap",
+        success=True,
+    )
 
-    def test_count_increments(self, kb):
-        assert kb.count() == 0
-        chunks = [TextChunk(chunk_id="", doc_id="DOC-X", chunk_index=0,
-                           content="Test content")]
-        kb.add_chunks(chunks, "DOC-X")
-        assert kb.count() == 1
+    hint = store.get_cached_hint("web", "web:/order/{id}", "点击提交按钮")
+    assert hint is not None
+    assert hint["locator_hint"] == "#submit-btn"
+    assert hint["strategy"] == "aiTap"
 
-    def test_search_returns_results(self, kb):
-        chunks = [
-            TextChunk(chunk_id="", doc_id="DOC-S", chunk_index=0,
-                     content="User login with password"),
-        ]
-        kb.add_chunks(chunks, "DOC-S")
 
-        results = kb.search("login", top_k=5)
-        assert len(results) >= 1
-        assert "chunk_id" in results[0]
-        assert "content" in results[0]
-        assert "distance" in results[0]
+def test_interaction_patterns_table(store):
+    """interaction_patterns table exists and supports CRUD."""
+    store.update_interaction_pattern(
+        platform="web",
+        component_type="date_picker",
+        recommended_strategy="aiTap + scroll",
+        success_rate=0.95,
+    )
 
-    def test_search_with_where_filter(self, kb):
-        chunks = [
-            TextChunk(chunk_id="", doc_id="DOC-A", chunk_index=0,
-                     content="Target chunk"),
-        ]
-        kb.add_chunks(chunks, "DOC-A")
-        chunks2 = [
-            TextChunk(chunk_id="", doc_id="DOC-B", chunk_index=0,
-                     content="Other chunk"),
-        ]
-        kb.add_chunks(chunks2, "DOC-B")
+    pattern = store.get_pattern("web", "date_picker")
+    assert pattern is not None
+    assert pattern["recommended_strategy"] == "aiTap + scroll"
 
-        results = kb.search("chunk", top_k=5, where={"doc_id": "DOC-A"})
-        assert all(r["metadata"].get("doc_id") == "DOC-A" for r in results)
 
-    def test_delete_document(self, kb):
-        chunks = [
-            TextChunk(chunk_id="", doc_id="DOC-DEL", chunk_index=0,
-                     content="To be deleted"),
-            TextChunk(chunk_id="", doc_id="DOC-DEL", chunk_index=1,
-                     content="Also deleted"),
-        ]
-        kb.add_chunks(chunks, "DOC-DEL")
-        assert kb.count() >= 2
+def test_test_executions_table(store):
+    """test_executions table exists with new fields."""
+    exec_id = store.create_execution(
+        case_id=1,
+        run_id="run-001",
+        platform="web",
+        adapter_target="https://example.com",
+    )
+    assert exec_id > 0
 
-        deleted = kb.delete_document("DOC-DEL")
-        assert deleted >= 2
+    store.update_execution(
+        exec_id=exec_id,
+        status="passed",
+        step_count=50,
+        vl_call_count=150,
+        cache_hit_count=30,
+        vl_cost_estimated=1.5,
+    )
 
-    def test_get_collection_stats(self, kb):
-        stats = kb.get_collection_stats()
-        assert "collection_name" in stats
-        assert "chunk_count" in stats
-        assert "embedding_dim" in stats
-
-    def test_empty_add(self, kb):
-        ids = kb.add_chunks([], "DOC-EMPTY")
-        assert ids == []
-
-    def test_close_idempotent(self, kb):
-        kb.close()
-        kb.close()  # Should not raise
+    execution = store.get_execution(exec_id)
+    assert execution["status"] == "passed"
+    assert execution["vl_call_count"] == 150

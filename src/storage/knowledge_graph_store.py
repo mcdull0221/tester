@@ -51,6 +51,45 @@ class KnowledgeGraphStore:
                 description TEXT,
                 discovered_at TEXT
             );
+            CREATE TABLE IF NOT EXISTS interaction_cache (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                platform TEXT NOT NULL,
+                page_signature TEXT NOT NULL,
+                action_desc TEXT NOT NULL,
+                locator_hint TEXT,
+                strategy TEXT,
+                success INTEGER DEFAULT 0,
+                hit_count INTEGER DEFAULT 1,
+                created_at TEXT,
+                updated_at TEXT,
+                UNIQUE(platform, page_signature, action_desc)
+            );
+            CREATE TABLE IF NOT EXISTS interaction_patterns (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                platform TEXT NOT NULL,
+                component_type TEXT NOT NULL,
+                recommended_strategy TEXT,
+                success_rate REAL DEFAULT 0.0,
+                sample_count INTEGER DEFAULT 0,
+                created_at TEXT,
+                updated_at TEXT,
+                UNIQUE(platform, component_type)
+            );
+            CREATE TABLE IF NOT EXISTS test_executions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                case_id INTEGER,
+                run_id TEXT,
+                platform TEXT,
+                adapter_target TEXT,
+                status TEXT DEFAULT 'pending',
+                step_count INTEGER DEFAULT 0,
+                vl_call_count INTEGER DEFAULT 0,
+                cache_hit_count INTEGER DEFAULT 0,
+                vl_cost_estimated REAL DEFAULT 0.0,
+                error_message TEXT,
+                started_at TEXT,
+                finished_at TEXT
+            );
         """)
 
     def add_page_node(self, url: str, title: str, page_type: str,
@@ -116,6 +155,89 @@ class KnowledgeGraphStore:
     def get_bugs_for_page(self, page_url: str) -> list[dict]:
         rows = self._conn.execute("SELECT * FROM bugs WHERE page_url = ?", (page_url,)).fetchall()
         return [dict(r) for r in rows]
+
+    def update_interaction_cache(self, platform: str, page_signature: str,
+                                  action_desc: str, locator_hint: str = "",
+                                  strategy: str = "", success: bool = False):
+        from datetime import datetime
+        now = datetime.now().isoformat()
+        self._conn.execute(
+            """INSERT INTO interaction_cache
+               (platform, page_signature, action_desc, locator_hint, strategy, success, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT(platform, page_signature, action_desc)
+               DO UPDATE SET
+                 locator_hint = excluded.locator_hint,
+                 strategy = excluded.strategy,
+                 success = excluded.success,
+                 hit_count = hit_count + 1,
+                 updated_at = excluded.updated_at""",
+            (platform, page_signature, action_desc, locator_hint, strategy,
+             int(success), now, now),
+        )
+        self._conn.commit()
+
+    def get_cached_hint(self, platform: str, page_signature: str,
+                        action_desc: str) -> Optional[dict]:
+        row = self._conn.execute(
+            "SELECT * FROM interaction_cache WHERE platform = ? AND page_signature = ? AND action_desc = ?",
+            (platform, page_signature, action_desc),
+        ).fetchone()
+        return dict(row) if row else None
+
+    def update_interaction_pattern(self, platform: str, component_type: str,
+                                    recommended_strategy: str = "",
+                                    success_rate: float = 0.0):
+        from datetime import datetime
+        now = datetime.now().isoformat()
+        self._conn.execute(
+            """INSERT INTO interaction_patterns
+               (platform, component_type, recommended_strategy, success_rate, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?)
+               ON CONFLICT(platform, component_type)
+               DO UPDATE SET
+                 recommended_strategy = excluded.recommended_strategy,
+                 success_rate = excluded.success_rate,
+                 sample_count = sample_count + 1,
+                 updated_at = excluded.updated_at""",
+            (platform, component_type, recommended_strategy, success_rate, now, now),
+        )
+        self._conn.commit()
+
+    def get_pattern(self, platform: str, component_type: str) -> Optional[dict]:
+        row = self._conn.execute(
+            "SELECT * FROM interaction_patterns WHERE platform = ? AND component_type = ?",
+            (platform, component_type),
+        ).fetchone()
+        return dict(row) if row else None
+
+    def create_execution(self, case_id: int, run_id: str = "",
+                         platform: str = "", adapter_target: str = "") -> int:
+        from datetime import datetime
+        cur = self._conn.execute(
+            """INSERT INTO test_executions
+               (case_id, run_id, platform, adapter_target, started_at)
+               VALUES (?, ?, ?, ?, ?)""",
+            (case_id, run_id, platform, adapter_target, datetime.now().isoformat()),
+        )
+        self._conn.commit()
+        return cur.lastrowid
+
+    def update_execution(self, exec_id: int, **kwargs):
+        from datetime import datetime
+        kwargs["finished_at"] = datetime.now().isoformat()
+        sets = ", ".join(f"{k} = ?" for k in kwargs)
+        vals = list(kwargs.values()) + [exec_id]
+        self._conn.execute(
+            f"UPDATE test_executions SET {sets} WHERE id = ?", vals,
+        )
+        self._conn.commit()
+
+    def get_execution(self, exec_id: int) -> Optional[dict]:
+        row = self._conn.execute(
+            "SELECT * FROM test_executions WHERE id = ?", (exec_id,),
+        ).fetchone()
+        return dict(row) if row else None
 
     def close(self):
         self._conn.close()
