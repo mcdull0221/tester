@@ -75,6 +75,17 @@ class KnowledgeGraphStore:
                 updated_at TEXT,
                 UNIQUE(platform, component_type)
             );
+            CREATE TABLE IF NOT EXISTS explorations (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                target TEXT NOT NULL,
+                platform TEXT NOT NULL,
+                strategy TEXT DEFAULT 'broad',
+                status TEXT DEFAULT 'pending',
+                step_count INTEGER DEFAULT 0,
+                error_message TEXT,
+                created_at TEXT,
+                updated_at TEXT
+            );
             CREATE TABLE IF NOT EXISTS test_executions (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 case_id INTEGER,
@@ -238,6 +249,53 @@ class KnowledgeGraphStore:
             "SELECT * FROM test_executions WHERE id = ?", (exec_id,),
         ).fetchone()
         return dict(row) if row else None
+
+    def create_exploration(self, target: str, platform: str,
+                           strategy: str = "broad") -> int:
+        from datetime import datetime
+        now = datetime.now().isoformat()
+        cur = self._conn.execute(
+            """INSERT INTO explorations
+               (target, platform, strategy, status, created_at, updated_at)
+               VALUES (?, ?, ?, 'pending', ?, ?)""",
+            (target, platform, strategy, now, now),
+        )
+        self._conn.commit()
+        return cur.lastrowid
+
+    def update_exploration_status(self, exp_id: int, status: str,
+                                  step_count: int = None,
+                                  error_message: str = None):
+        from datetime import datetime
+        kwargs = {"status": status, "updated_at": datetime.now().isoformat()}
+        if step_count is not None:
+            kwargs["step_count"] = step_count
+        if error_message is not None:
+            kwargs["error_message"] = error_message
+        sets = ", ".join(f"{k} = ?" for k in kwargs)
+        vals = list(kwargs.values()) + [exp_id]
+        self._conn.execute(
+            f"UPDATE explorations SET {sets} WHERE id = ?", vals,
+        )
+        self._conn.commit()
+
+    def get_exploration(self, exp_id: int) -> Optional[dict]:
+        row = self._conn.execute(
+            "SELECT * FROM explorations WHERE id = ?", (exp_id,),
+        ).fetchone()
+        return dict(row) if row else None
+
+    def list_explorations(self, status: str = None) -> list[dict]:
+        if status:
+            rows = self._conn.execute(
+                "SELECT * FROM explorations WHERE status = ? ORDER BY id DESC",
+                (status,),
+            ).fetchall()
+        else:
+            rows = self._conn.execute(
+                "SELECT * FROM explorations ORDER BY id DESC"
+            ).fetchall()
+        return [dict(r) for r in rows]
 
     def close(self):
         self._conn.close()
