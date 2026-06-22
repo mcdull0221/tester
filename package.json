@@ -7,6 +7,7 @@
     "midscene": "npx tsx scripts/midscene_runner.ts"
   },
   "devDependencies": {
+    "@midscene/android": "^1.9.8",
     "@midscene/cli": "^1.9.1",
     "@midscene/web": "^1.9.1",
     "@playwright/test": "^1.60.0",
