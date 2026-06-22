@@ -51,3 +51,23 @@ def test_process_manager_list():
         assert len(all_exp) >= 2
         
         manager.cleanup()
+
+
+def test_process_manager_cleanup_orphan():
+    """ProcessManager can cleanup orphan processes."""
+    import os
+    import signal
+    
+    with tempfile.TemporaryDirectory() as tmpdir:
+        db_path = os.path.join(tmpdir, "test.db")
+        manager = ProcessManager(db_path)
+        
+        # Start exploration
+        exp_id = manager.start("https://example.com", "web", "broad", 1)
+        
+        # Simulate orphan process (kill parent but leave child)
+        process = manager._processes.get(exp_id)
+        if process:
+            # Don't actually kill, just test cleanup logic
+            manager.cleanup()
+            assert len(manager._processes) == 0

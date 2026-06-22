@@ -2,6 +2,10 @@
 from __future__ import annotations
 import multiprocessing
 import threading
+import subprocess
+import sys
+import os
+import signal
 from src.core.explorer.explorer_status import ExplorerStatus
 from src.core.explorer.explorer_process import explorer_target
 
@@ -14,6 +18,9 @@ class ProcessManager:
         self._status = ExplorerStatus(db_path)
         self._processes: dict[int, multiprocessing.Process] = {}
         self._queues: dict[int, multiprocessing.Queue] = {}
+        
+        # Cleanup orphan processes on startup
+        self._cleanup_orphans()
 
     def start(self, target: str, platform: str, strategy: str,
               max_steps: int = 100) -> int:
@@ -88,3 +95,25 @@ class ProcessManager:
         self._processes.clear()
         self._queues.clear()
         self._status.close()
+
+    def _cleanup_orphans(self):
+        """Cleanup orphan processes from previous runs."""
+        try:
+            # Find python processes with explorer_target in command line
+            if sys.platform == 'win32':
+                result = subprocess.run(
+                    ['wmic', 'process', 'where', 
+                     "CommandLine like '%explorer_target%' and Name='python.exe'",
+                     'get', 'ProcessId'],
+                    capture_output=True, text=True, timeout=5
+                )
+                for line in result.stdout.split('\n'):
+                    line = line.strip()
+                    if line.isdigit():
+                        pid = int(line)
+                        try:
+                            os.kill(pid, signal.SIGTERM)
+                        except (ProcessLookupError, PermissionError):
+                            pass
+        except Exception:
+            pass  # Ignore cleanup errors
