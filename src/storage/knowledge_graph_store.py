@@ -82,6 +82,7 @@ class KnowledgeGraphStore:
                 strategy TEXT DEFAULT 'broad',
                 status TEXT DEFAULT 'pending',
                 step_count INTEGER DEFAULT 0,
+                pages_explored INTEGER DEFAULT 0,
                 error_message TEXT,
                 created_at TEXT,
                 updated_at TEXT
@@ -263,13 +264,18 @@ class KnowledgeGraphStore:
         self._conn.commit()
         return cur.lastrowid
 
-    def update_exploration_status(self, exp_id: int, status: str,
-                                  step_count: int = None,
-                                  error_message: str = None):
+    def update_exploration_status(self, exp_id: int, status: str = None,
+                                   step_count: int = None,
+                                   pages_explored: int = None,
+                                   error_message: str = None):
         from datetime import datetime
-        kwargs = {"status": status, "updated_at": datetime.now().isoformat()}
+        kwargs = {"updated_at": datetime.now().isoformat()}
+        if status is not None:
+            kwargs["status"] = status
         if step_count is not None:
             kwargs["step_count"] = step_count
+        if pages_explored is not None:
+            kwargs["pages_explored"] = pages_explored
         if error_message is not None:
             kwargs["error_message"] = error_message
         sets = ", ".join(f"{k} = ?" for k in kwargs)

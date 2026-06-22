@@ -56,3 +56,61 @@ def test_exploration_status_transitions():
             assert exp["status"] == "completed"
         finally:
             store.close()
+
+
+def test_explorer_status_update_and_read():
+    """ExplorerStatus can update and read status."""
+    from src.core.explorer.explorer_status import ExplorerStatus
+    
+    with tempfile.TemporaryDirectory() as tmpdir:
+        db_path = os.path.join(tmpdir, "test.db")
+        status = ExplorerStatus(db_path)
+        
+        # Create
+        exp_id = status.create("https://example.com", "web", "broad")
+        assert exp_id > 0
+        
+        # Update
+        status.update(exp_id, step_count=5, pages_explored=2)
+        
+        # Read
+        info = status.get(exp_id)
+        assert info["step_count"] == 5
+        assert info["pages_explored"] == 2
+        
+        status.close()
+
+
+def test_explorer_status_mark_running():
+    """ExplorerStatus can mark as running."""
+    from src.core.explorer.explorer_status import ExplorerStatus
+    
+    with tempfile.TemporaryDirectory() as tmpdir:
+        db_path = os.path.join(tmpdir, "test.db")
+        status = ExplorerStatus(db_path)
+        
+        exp_id = status.create("https://example.com", "web", "broad")
+        status.mark_running(exp_id)
+        
+        info = status.get(exp_id)
+        assert info["status"] == "running"
+        
+        status.close()
+
+
+def test_explorer_status_mark_completed():
+    """ExplorerStatus can mark as completed."""
+    from src.core.explorer.explorer_status import ExplorerStatus
+    
+    with tempfile.TemporaryDirectory() as tmpdir:
+        db_path = os.path.join(tmpdir, "test.db")
+        status = ExplorerStatus(db_path)
+        
+        exp_id = status.create("https://example.com", "web", "broad")
+        status.mark_running(exp_id)
+        status.mark_completed(exp_id)
+        
+        info = status.get(exp_id)
+        assert info["status"] == "completed"
+        
+        status.close()
