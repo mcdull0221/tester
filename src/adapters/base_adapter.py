@@ -35,17 +35,38 @@ def make_page_signature(url_or_activity: str, platform: str) -> str:
 class BaseAdapter(ABC):
     """Abstract base class for platform-specific adapters."""
 
+    @property
     @abstractmethod
-    def get_page_objects(self, url: str):
-        """Retrieve page objects for a given URL."""
+    def platform(self) -> str:
+        """Platform identifier (web / android / miniprogram)."""
         ...
 
     @abstractmethod
-    def execute_action(self, action: dict):
-        """Execute a test action on the target platform."""
+    def connect(self, target: str, **kwargs) -> bool:
+        """Connect adapter to target (URL / package / AppID)."""
         ...
 
     @abstractmethod
-    def take_screenshot(self) -> bytes:
-        """Capture current screen state."""
+    def screenshot(self) -> bytes:
+        """Capture current screen state as PNG bytes."""
+        ...
+
+    @abstractmethod
+    def act(self, action: str, target: str, value: str = "") -> bool:
+        """Execute an action (tap / input / scroll / back)."""
+        ...
+
+    @abstractmethod
+    def get_page_info(self) -> dict:
+        """Return current page metadata (title, url, platform)."""
+        ...
+
+    @abstractmethod
+    def wait_for_stable(self, timeout_ms: int = 3000):
+        """Wait for page to stabilize after action."""
+        ...
+
+    @abstractmethod
+    def disconnect(self):
+        """Disconnect and release resources."""
         ...

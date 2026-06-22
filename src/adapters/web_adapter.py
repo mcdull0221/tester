@@ -101,35 +101,4 @@ class WebAdapter(BaseAdapter):
         self._page = None
         self._session_manager = None
 
-    def get_page_objects(self, url: str):
-        """Retrieve page objects for a given URL.
 
-        Args:
-            url: The URL to analyze
-
-        Returns:
-            List of page objects (empty for now — to be implemented later)
-        """
-        return []
-
-    def execute_action(self, action: dict):
-        """Execute a test action on the target platform.
-
-        Args:
-            action: Dict with keys like 'action', 'target', 'value'
-
-        Returns:
-            bool: True if action succeeded
-        """
-        action_type = action.get("action", "")
-        target = action.get("target", "")
-        value = action.get("value", "")
-        return self.act(action_type, target, value)
-
-    def take_screenshot(self) -> bytes:
-        """Capture current screen state.
-
-        Returns:
-            PNG screenshot bytes
-        """
-        return self.screenshot()
