@@ -1,4 +1,4 @@
-from src.adapters.base_adapter import make_page_signature
+from src.adapters.base_adapter import BaseAdapter, make_page_signature
 
 
 def test_page_signature_web_numeric_id():
@@ -29,3 +29,23 @@ def test_page_signature_android_inner_class():
 def test_page_signature_miniprogram():
     sig = make_page_signature("/pages/index/index?id=123", "miniprogram")
     assert sig == "mp:/pages/index/index"
+
+
+from src.adapters.web_adapter import WebAdapter
+
+
+def test_web_adapter_platform():
+    adapter = WebAdapter.__new__(WebAdapter)
+    assert WebAdapter.platform.fget(adapter) == "web"
+
+
+def test_web_adapter_inherits_base():
+    assert issubclass(WebAdapter, BaseAdapter)
+
+
+def test_web_adapter_uses_session_manager():
+    """WebAdapter should use SessionManager, not launch own browser."""
+    import inspect
+    source = inspect.getsource(WebAdapter)
+    assert "SessionManager" in source or "session_manager" in source
+    assert "sync_playwright().start()" not in source  # Should NOT launch own browser
