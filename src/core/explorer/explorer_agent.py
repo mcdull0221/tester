@@ -3,6 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from src.adapters.base_adapter import BaseAdapter
 from src.core.models import StructuredAnalysis
+from src.core.explorer.test_designer import TestDesigner
+from src.core.comparison.expectation_comparator import ExpectationComparator
 
 
 @dataclass
@@ -25,6 +27,8 @@ class ExplorerAgent:
         self._step_count = 0
         self._consecutive_no_new = 0
         self._action_history: list[dict] = []
+        self._designer = TestDesigner()
+        self._comparator = ExpectationComparator()
 
     def connect(self, adapter: BaseAdapter, target: str, **kwargs) -> bool:
         """Connect adapter to target."""
@@ -52,6 +56,9 @@ class ExplorerAgent:
             "steps_taken": 0,
         }
 
+        if requirements:
+            results["cases_generated"] = self._designer.generate_seed_cases(requirements)
+
         while not self._is_complete():
             # Step 1: Screenshot
             screenshot = self._adapter.screenshot()
@@ -74,8 +81,11 @@ class ExplorerAgent:
             if action:
                 success = self._adapter.act(**action)
                 self._action_history.append({**action, "success": success})
-                self._step_count += 1
+                self._consecutive_no_new = 0
+            else:
+                self._consecutive_no_new += 1
 
+            self._step_count += 1
             results["steps_taken"] = self._step_count
 
         self._adapter.disconnect()
@@ -92,6 +102,10 @@ class ExplorerAgent:
     def _analyze(self, screenshot: bytes, requirements: dict = None) -> StructuredAnalysis:
         """Analyze screenshot with VL model (placeholder for now)."""
         # TODO: Integrate with actual VL model
+        context = {}
+        if requirements:
+            context["functional_points"] = requirements.get("functional_points", [])
+            context["acceptance_criteria"] = requirements.get("acceptance_criteria", [])
         return StructuredAnalysis(
             page_type="unknown",
             component_tags=[],
@@ -101,6 +115,10 @@ class ExplorerAgent:
             elements_description="",
             gap_description=None,
         )
+
+    def _compare_expectation(self, expected: dict, actual: dict) -> dict:
+        """Compare expected vs actual using ExpectationComparator."""
+        return self._comparator.compare(expected, actual)
 
     def _decide(self, analysis: StructuredAnalysis, strategy: str) -> dict | None:
         """Decide next action based on analysis (placeholder for now)."""

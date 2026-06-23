@@ -5,6 +5,19 @@ from __future__ import annotations
 class TestDesigner:
     """Design test cases from page analysis (placeholder)."""
 
+    def generate_seed_cases(self, requirements: dict) -> list[dict]:
+        """Generate seed cases from requirements."""
+        cases = []
+        for point in requirements.get("functional_points", []):
+            cases.append({
+                "name": point,
+                "priority": "P1",
+                "source": "requirement",
+                "status": "pending",
+                "steps": [],
+            })
+        return cases
+
     def design_from_analysis(self, analysis: dict) -> list[dict]:
         """Generate test cases from analysis result.
 

@@ -58,3 +58,22 @@ def test_explorer_agent_connect():
         adapter = MockAdapter()
         result = agent.connect(adapter, "http://test.com")
         assert result is True
+
+
+def test_explorer_agent_explore_with_requirements():
+    """ExplorerAgent can explore with requirements context."""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        db_path = os.path.join(tmpdir, "test.db")
+        agent = ExplorerAgent(db_path=db_path)
+        agent._stop.max_steps = 2
+
+        agent.connect(MockAdapter(), "http://test.com")
+
+        requirements = {
+            "functional_points": ["用户可以搜索商品", "用户可以下单购买"],
+            "acceptance_criteria": ["搜索框应支持关键词搜索"],
+        }
+
+        results = agent.explore("http://test.com", requirements=requirements)
+        assert "gaps_found" in results
+        assert "cases_generated" in results

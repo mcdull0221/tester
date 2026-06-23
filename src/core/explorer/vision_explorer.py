@@ -8,11 +8,13 @@ class VisionExplorer:
     def analyze(self, screenshot: bytes, context: dict = None) -> dict:
         """Analyze screenshot and return structured analysis.
 
+        Args:
+            screenshot: PNG bytes
+            context: Optional requirements context
         Returns:
-            {"page_type": str, "component_tags": list, "action_tags": list, ...}
+            {"page_type": str, "component_tags": list, "context_applied": bool, ...}
         """
-        # TODO: Integrate with actual VL model in Phase 4
-        return {
+        result = {
             "page_type": "unknown",
             "component_tags": [],
             "action_tags": [],
@@ -20,4 +22,11 @@ class VisionExplorer:
             "page_summary": "",
             "elements_description": "",
             "gap_description": None,
+            "context_applied": False,
         }
+
+        if context:
+            result["context_applied"] = True
+            result["required_features"] = context.get("functional_points", [])
+
+        return result
