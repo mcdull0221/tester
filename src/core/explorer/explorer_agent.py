@@ -234,6 +234,27 @@ class ExplorerAgent:
                     success = False
                     result = {"error": str(e)}
 
+                # Fallback: if failed, try a simpler instruction
+                if not success:
+                    fallbacks = [
+                        "向下滚动页面查看更多内容",
+                        "点击页面上最显眼的可交互元素",
+                        "点击浏览器后退按钮",
+                    ]
+                    for fb in fallbacks:
+                        if fb in instruction:
+                            continue
+                        try:
+                            fb_result = self._adapter.act_planning(fb)
+                            if not fb_result.get("error"):
+                                success = True
+                                result = fb_result
+                                step_data["target"] = f"fallback: {fb[:60]}"
+                                print(f"[ExplorerAgent] Fallback succeeded: {fb[:40]}")
+                                break
+                        except Exception:
+                            pass
+
                 step_data["success"] = success
                 self._action_history.append({"instruction": instruction, "success": success})
                 self._record_step(step_data, {"instruction": instruction, "type": "aiAct"})

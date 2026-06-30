@@ -53,7 +53,7 @@ class DeepStrategy(ExplorationStrategy):
         if not self._rule_engine:
             return instruction
         ctx = self._rule_engine.build_context_for_strategy(page_type, url)
-        if ctx:
+        if ctx and len(ctx) < 150:
             return f"{ctx}\n\n推荐操作：{instruction}"
         return instruction
 
@@ -91,17 +91,30 @@ class DeepStrategy(ExplorationStrategy):
 
         # Detail page: explore tabs systematically
         if any(k in page_type for k in ["detail", "详情"]) or any(k in summary for k in ["详情", "详情信息", "操作记录"]):
-            detail_actions = [
-                "点击页面中的第二个标签页（如'操作记录'或'奖励配置'），查看不同内容。",
-                "点击页面中的第三个标签页，或点击'编辑'、'恢复'、'审核'按钮。",
-                "点击页面顶部的面包屑导航，返回列表页。",
-                "向下滚动页面，查看完整内容。",
-            ]
+            # Try to find specific tab names from summary
+            known_tabs = ["操作记录", "奖励配置", "使用规则", "基础信息", "审核记录", "变更记录"]
+            found_tabs = [t for t in known_tabs if t in summary]
+
+            detail_actions = []
+            if found_tabs:
+                # Use specific tab names found in summary
+                for tab in found_tabs[:3]:
+                    detail_actions.append(f"点击页面中的「{tab}」标签页，查看不同内容。")
+            else:
+                # Generic fallback: try clicking visible tab elements
+                detail_actions = [
+                    "点击页面中除当前选中外的另一个标签页，查看不同内容。",
+                    "点击页面中的操作按钮（如'编辑'、'审核'、'导出'），尝试交互。",
+                    "点击页面顶部的面包屑导航或返回按钮，回到上一页。",
+                    "向下滚动页面，查看完整内容。",
+                ]
+
             used = self._page_instructions.get(page_key, [])
             for action in detail_actions:
                 if action not in used:
                     self._page_instructions[page_key].append(action)
                     return self._inject_rules(action, page_type, url)
+            # All used, go back
             return "点击浏览器后退按钮返回上一个页面，探索其他内容。"
 
         # Form page
