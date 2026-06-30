@@ -129,10 +129,10 @@ mcp:
     auto_sync_on_connect: false
 midscene:
   enabled: true
-  model_name: doubao-seed-2.0-pro
+  model_name: doubao-seed-2.0-code
   base_url: https://ark.cn-beijing.volces.com/api/coding/v3
   api_key: ***REMOVED***
-  model_family: openai
+  model_family: qwen3.5
   max_tokens: 4096
   temperature: 0.1
   timeout_ms: 30000

@@ -1,6 +1,24 @@
 # 项目进度 — 智能体自动化测试平台
 
-## 当前状态（2026-06-04）
+## 当前状态（2026-06-22）
+
+### 🔄 进行中：以探索性测试为核心的平台重构 brainstorming
+
+**用户要求**：使用 brainstorming 技能重新设计平台，以探索性测试为核心，去掉不用的功能，增加 APP 端和小程序端。
+
+**Brainstorming 进度**：
+- ✅ Step 1: 探索项目上下文（18 模块、16 页面、19 drivers、18 explorers）
+- ✅ Step 2: 无需视觉伴侣
+- 🔄 Step 3: 待问澄清问题（范围、优先级、删除项、目标用户）
+
+**GitHub 调研结果**：
+- `testomatio/explorbot` (52★) — Web AI 探索测试，Playwright
+- `srbarrios/agentic-test-explorer` (20★) — Python/LangChain+MCP，最接近我们架构
+- **无 APP/小程序端开源方案** — 差异化机会
+
+---
+
+## 历史状态（2026-06-04）
 
 ### 整体架构（已完成）
 

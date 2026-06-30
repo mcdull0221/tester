@@ -8,8 +8,8 @@
   },
   "devDependencies": {
     "@midscene/android": "^1.9.8",
-    "@midscene/cli": "^1.9.1",
-    "@midscene/web": "^1.9.1",
+    "@midscene/cli": "^1.10.0",
+    "@midscene/web": "^1.10.0",
     "@playwright/test": "^1.60.0",
     "dotenv": "^16.6.1",
     "playwright": "^1.60.0",
