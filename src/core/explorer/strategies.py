@@ -1,0 +1,173 @@
+"""Exploration strategies — AI-driven via Midscene aiAct, with page-level state tracking."""
+from __future__ import annotations
+from collections import defaultdict
+
+
+class ExplorationStrategy:
+    """Base class for AI-driven exploration strategies."""
+
+    def __init__(self, rule_engine=None):
+        self._page_step_count: dict[str, int] = defaultdict(int)
+        self._explored_tabs: dict[str, set] = defaultdict(set)
+        self._max_steps_per_page: int = 6
+        self._rule_engine = rule_engine
+
+    def decide(self, page_info: dict, visited_urls: set, visited_texts: set,
+               step: int, url: str = "", requirements: dict | None = None) -> str | None:
+        raise NotImplementedError
+
+    def _format_requirements(self, requirements: dict | None) -> str:
+        """Format requirements into a natural language context for the AI instruction."""
+        if not requirements:
+            return ""
+        points = requirements.get("functional_points", [])
+        criteria = requirements.get("acceptance_criteria", [])
+        parts = []
+        if points:
+            parts.append(f"测试需求：{', '.join(points[:5])}")
+        if criteria:
+            parts.append(f"验收标准：{', '.join(criteria[:3])}")
+        return "。".join(parts) + "。" if parts else ""
+
+    def _track_page(self, url: str) -> int:
+        self._page_step_count[url] += 1
+        return self._page_step_count[url]
+
+    def _track_tab(self, url: str, tab_name: str):
+        self._explored_tabs[url].add(tab_name)
+
+    def _get_unexplored_tabs(self, url: str, all_tabs: list[str]) -> list[str]:
+        explored = self._explored_tabs.get(url, set())
+        return [t for t in all_tabs if t not in explored]
+
+
+class DeepStrategy(ExplorationStrategy):
+    """Depth-first: explore page deeply, then return to explore siblings."""
+
+    def __init__(self, rule_engine=None):
+        super().__init__(rule_engine=rule_engine)
+        self._page_instructions: dict[str, list[str]] = defaultdict(list)
+
+    def _inject_rules(self, instruction: str, page_type: str, url: str = "") -> str:
+        """Prepend historical rule context to instruction if available."""
+        if not self._rule_engine:
+            return instruction
+        ctx = self._rule_engine.build_context_for_strategy(page_type, url)
+        if ctx:
+            return f"{ctx}\n\n推荐操作：{instruction}"
+        return instruction
+
+    def decide(self, page_info, visited_urls, visited_texts, step, url="", requirements=None):
+        page_type = page_info.get("page_type", "unknown")
+        summary = str(page_info.get("page_summary", ""))
+        steps_on_page = self._track_page(url)
+        req_hint = self._format_requirements(requirements)
+        page_key = f"{url}|{page_type}"
+
+        # If we've exhausted this page, go back
+        if steps_on_page >= self._max_steps_per_page:
+            return "点击浏览器后退按钮，返回上一个页面。"
+
+        # Login
+        if "login" in page_type:
+            return "在用户名输入框填入'admin'，密码输入框填入'admin'，然后点击登录按钮。"
+
+        # List page: vary actions based on step
+        if any(k in page_type for k in ["list", "列表"]) or any(k in summary for k in ["列表", "list"]):
+            list_actions = [
+                "在表格的操作列中，找到第一个'查看'或'详情'按钮并点击，进入详情页。",
+                "在表格中找到第二行数据，点击其操作列的按钮。",
+                "在页面顶部的筛选区域，点击一个下拉框并选择一个选项。",
+                "在搜索输入框中输入一个关键词，然后点击搜索按钮。",
+                "向下滚动页面，查看更多列表数据。",
+                "点击表格表头的排序按钮，按不同列排序。",
+            ]
+            used = self._page_instructions.get(page_key, [])
+            for action in list_actions:
+                if action not in used:
+                    self._page_instructions[page_key].append(action)
+                    return self._inject_rules(action, page_type, url)
+            return "点击浏览器后退按钮，返回上一个页面。"
+
+        # Detail page: explore tabs systematically
+        if any(k in page_type for k in ["detail", "详情"]) or any(k in summary for k in ["详情", "详情信息", "操作记录"]):
+            detail_actions = [
+                "点击页面中的第二个标签页（如'操作记录'或'奖励配置'），查看不同内容。",
+                "点击页面中的第三个标签页，或点击'编辑'、'恢复'、'审核'按钮。",
+                "点击页面顶部的面包屑导航，返回列表页。",
+                "向下滚动页面，查看完整内容。",
+            ]
+            used = self._page_instructions.get(page_key, [])
+            for action in detail_actions:
+                if action not in used:
+                    self._page_instructions[page_key].append(action)
+                    return self._inject_rules(action, page_type, url)
+            return "点击浏览器后退按钮返回上一个页面，探索其他内容。"
+
+        # Form page
+        if any(k in page_type for k in ["form", "create", "表单"]) or any(k in summary for k in ["创建", "编辑", "表单"]):
+            if steps_on_page <= 1:
+                base = "在表单的第一个输入框中填入'测试活动'，然后点击'下一步'。"
+                if req_hint:
+                    base = f"{base}确保填写内容符合以下要求：{req_hint}"
+                return self._inject_rules(base, page_type, url)
+            else:
+                return "点击浏览器后退按钮返回。"
+
+        # Default: scroll
+        return self._inject_rules("向下滚动页面查看更多内容。", page_type, url)
+
+
+class BroadStrategy(ExplorationStrategy):
+    """Breadth-first: visit every navigation entry once."""
+
+    def __init__(self, rule_engine=None):
+        super().__init__(rule_engine=rule_engine)
+
+    def decide(self, page_info, visited_urls, visited_texts, step, url="", requirements=None):
+        page_type = page_info.get("page_type", "unknown")
+        visited_list = ", ".join(list(visited_texts)[-5:]) if visited_texts else "none"
+
+        if "login" in page_type:
+            return "在用户名输入框填入'admin'，密码输入框填入'admin'，然后点击登录按钮。"
+
+        instruction = (
+            f"在左侧菜单或顶部导航中，点击以下菜单项之外的一个未访问过的菜单：[{visited_list}]。"
+            "如果没有未访问的菜单，点击内容区域中的按钮。"
+        )
+
+        # Inject historical rules if available
+        if self._rule_engine:
+            ctx = self._rule_engine.build_context_for_strategy(page_type, url)
+            if ctx:
+                instruction = f"{ctx}\n\n推荐操作：{instruction}"
+
+        return instruction
+
+
+class BoundaryStrategy(ExplorationStrategy):
+    """Boundary: test abnormal inputs on forms."""
+
+    def __init__(self, rule_engine=None):
+        super().__init__(rule_engine=rule_engine)
+
+    def decide(self, page_info, visited_urls, visited_texts, step, url="", requirements=None):
+        page_type = page_info.get("page_type", "unknown")
+
+        if "login" in page_type:
+            return "在用户名输入框填入'admin'，密码输入框填入'admin'，然后点击登录按钮。"
+
+        boundary_values = [
+            "清空所有必填字段后直接点击提交按钮",
+            "在所有输入框中输入<script>alert(1)</script>然后点击提交",
+            "在数字字段输入-1，在文本字段输入1000个字符后点击提交",
+            "不填写任何字段直接点击提交按钮",
+        ]
+        instruction = f"对当前页面执行边界测试：{boundary_values[step % len(boundary_values)]}。"
+
+        if self._rule_engine:
+            ctx = self._rule_engine.build_context_for_strategy(page_type, url)
+            if ctx:
+                instruction = f"{ctx}\n\n推荐操作：{instruction}"
+
+        return instruction

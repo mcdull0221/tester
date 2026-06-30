@@ -1,10 +1,12 @@
-"""Explorer agent — orchestrates AI-driven exploratory testing."""
+"""Explorer agent — orchestrates AI-driven exploratory testing with path tracking.
+
+Uses MidsceneBridge for AI-driven visual automation (replaces custom VL pipeline).
+"""
 from __future__ import annotations
 from dataclasses import dataclass, field
 from src.adapters.base_adapter import BaseAdapter
-from src.core.models import StructuredAnalysis
 from src.core.explorer.test_designer import TestDesigner
-from src.core.comparison.expectation_comparator import ExpectationComparator
+from src.core.explorer.test_case_designer import TestCaseDesigner
 
 
 @dataclass
@@ -18,7 +20,7 @@ class StopConditions:
 
 
 class ExplorerAgent:
-    """AI-driven exploratory testing agent."""
+    """AI-driven exploratory testing agent with exploration tree tracking."""
 
     def __init__(self, db_path: str = "data/knowledge_graph.db"):
         self._db_path = db_path
@@ -28,99 +30,409 @@ class ExplorerAgent:
         self._consecutive_no_new = 0
         self._action_history: list[dict] = []
         self._designer = TestDesigner()
-        self._comparator = ExpectationComparator()
+        self._case_designer = TestCaseDesigner()
+
+        # Exploration tree state
+        self._discovered_pages: dict[str, dict] = {}
+        self._current_url: str = ""
+        self._path_id: str = ""
+        self._path_steps: list[dict] = []
+        self._all_generated_cases: list[dict] = []
+        self._store = None
+        self._explore_start_time: float = 0
+        self._last_good_url: str = ""
+        self._recent_instructions: list[str] = []
+        self._max_recent_instructions: int = 3
 
     def connect(self, adapter: BaseAdapter, target: str, **kwargs) -> bool:
         """Connect adapter to target."""
         self._adapter = adapter
         return adapter.connect(target, **kwargs)
 
+    def _init_store(self):
+        """Initialize KnowledgeGraphStore and create exploration path."""
+        if self._store:
+            return
+        try:
+            from src.storage.knowledge_graph_store import KnowledgeGraphStore
+            from datetime import datetime
+            import random
+            self._store = KnowledgeGraphStore(self._db_path)
+            self._path_id = f"path_{datetime.now().strftime('%Y%m%d%H%M%S')}_{random.randint(1000,9999)}"
+            self._store._conn.execute(
+                "INSERT INTO exploration_paths (path_id, root_url, target, strategy, status, created_at) "
+                "VALUES (?, ?, ?, ?, 'running', ?)",
+                (self._path_id, self._current_url, self._current_url, "broad", datetime.now().isoformat())
+            )
+            self._store._conn.commit()
+        except Exception as e:
+            print(f"[ExplorerAgent] Store init failed: {e}")
+
     def explore(self, target: str, requirements: dict = None,
-                strategy: str = "broad") -> dict:
-        """Run exploratory testing.
+                strategy: str = "broad", platform: str = "web",
+                on_step=None) -> dict:
+        """Run exploratory testing using MidsceneBridge.
 
         Args:
-            target: URL / package name / AppID
-            requirements: Optional requirements from RequirementAggregator
-            strategy: Exploration strategy (broad/deep/boundary/guided)
-        Returns:
-            Exploration results with pages, cases, gaps
+            on_step: Optional callback(step_data, results) called after each step.
+                     For UI real-time updates.
         """
         if not self._adapter:
             raise RuntimeError("Not connected. Call connect() first.")
+
+        import time
+        from pathlib import Path
+
+        self._current_url = target
+        self._explore_start_time = time.time()
+
+        # Initialize strategy with rule engine for experience injection
+        from src.core.explorer.strategies import DeepStrategy, BroadStrategy, BoundaryStrategy
+        rule_engine = None
+        try:
+            from src.storage.experience_store import ExperienceStore
+            from src.core.explorer.rule_engine import RuleEngine
+            exp_store = ExperienceStore()
+            rule_engine = RuleEngine(exp_store, self._store)
+        except Exception:
+            pass
+
+        strategy_map = {
+            "deep": DeepStrategy(rule_engine=rule_engine),
+            "broad": BroadStrategy(rule_engine=rule_engine),
+            "boundary": BoundaryStrategy(rule_engine=rule_engine),
+        }
+        strat = strategy_map.get(strategy, BroadStrategy(rule_engine=rule_engine))
 
         results = {
             "pages_explored": [],
             "cases_generated": [],
             "gaps_found": [],
             "steps_taken": 0,
+            "steps": [],
+            "path_id": "",
         }
 
-        if requirements:
-            results["cases_generated"] = self._designer.generate_seed_cases(requirements)
+        self._init_store()
+        results["path_id"] = self._path_id
+
+        visited_urls = set()
+        visited_texts = set()
+
+        screenshots_dir = Path(self._db_path).parent / "screenshots"
+        screenshots_dir.mkdir(exist_ok=True)
 
         while not self._is_complete():
-            # Step 1: Screenshot
-            screenshot = self._adapter.screenshot()
+            step_data = {
+                "step": self._step_count + 1,
+                "timestamp": time.time(),
+                "action": None,
+                "target": None,
+                "success": False,
+                "page_url": "",
+                "page_type": "",
+                "screenshot_path": "",
+                "cases_this_step": 0,
+            }
 
-            # Step 2: Analyze (structured tags)
-            analysis = self._analyze(screenshot, requirements)
+            # Step 1: Screenshot (for exploration tree record)
+            screenshot = b""
+            try:
+                screenshot = self._adapter.screenshot()
+                screenshot_path = screenshots_dir / f"step_{self._step_count + 1}.png"
+                with open(screenshot_path, "wb") as f:
+                    f.write(screenshot)
+                step_data["screenshot_path"] = str(screenshot_path)
+            except Exception as e:
+                print(f"[ExplorerAgent] Screenshot failed: {e}")
 
-            # Step 3: Check for gaps
-            if requirements and analysis.gap_category:
-                results["gaps_found"].append({
-                    "fingerprint": analysis.fingerprint(self._adapter.get_page_info()["url"]),
-                    "category": analysis.gap_category,
-                    "description": analysis.gap_description,
-                })
+            # Step 2: Page understanding via Midscene aiQuery
+            page_info = {}
+            try:
+                page_info = self._adapter.query_page(
+                    "Return JSON with: page_type (list/form/detail/home/tab), "
+                    "page_summary (one sentence in Chinese), "
+                    "key_elements: array of {text, type} for all interactive elements "
+                    "including sidebar menu items, top navigation, buttons, links, and inputs"
+                )
+                if not isinstance(page_info, dict):
+                    page_info = {}
+            except Exception as e:
+                print(f"[ExplorerAgent] query_page failed: {e}")
 
-            # Step 4: Decide next action
-            action = self._decide(analysis, strategy)
+            page_type = page_info.get("page_type", "unknown")
+            page_summary = page_info.get("page_summary", "")
+            key_elements = page_info.get("key_elements", [])
 
-            # Step 5: Execute
-            if action:
-                success = self._adapter.act(**action)
-                self._action_history.append({**action, "success": success})
-                self._consecutive_no_new = 0
-            else:
+            # Step 3: Record page in exploration tree
+            url = self._adapter.get_page_info().get("url", self._current_url)
+            self._current_url = url
+            step_data["page_url"] = url
+            step_data["page_type"] = page_type
+
+            page_key = f"{url}|{page_type}"
+            is_new = page_key not in self._discovered_pages
+            self._discovered_pages[page_key] = {
+                "url": url,
+                "page_type": page_type,
+                "title": page_summary[:100] if page_summary else "",
+                "elements": key_elements,
+                "visited": True,
+                "depth": self._step_count,
+            }
+
+            visited_urls.add(url)
+            self._record_page(url, page_type, page_summary, is_new, key_elements)
+
+            # Step 4: Saturation check
+            if not is_new:
                 self._consecutive_no_new += 1
+            else:
+                self._consecutive_no_new = 0
+
+            # Step 5: Generate test cases for new pages
+            if is_new and key_elements:
+                cases = self._case_designer.generate_from_elements(
+                    url, page_type, page_summary, key_elements, strategy
+                )
+                for case in cases:
+                    case["exploration_path"] = self._path_id
+                    case["step_generated"] = self._step_count + 1
+                    self._all_generated_cases.append(case)
+                    self._save_single_case(case)
+                    step_data["cases_this_step"] += 1
+                results["cases_generated"].extend(cases)
+
+            # Step 6: Strategy-driven action (AI planning)
+            instruction = strat.decide(page_info, visited_urls, visited_texts, self._step_count, url, requirements)
+            if instruction:
+                # Deduplicate: skip if same instruction repeated
+                if instruction in self._recent_instructions:
+                    self._consecutive_no_new += 1
+                    self._step_count += 1
+                    results["steps_taken"] = self._step_count
+                    step_data["action"] = "skipped"
+                    step_data["target"] = f"duplicate: {instruction[:60]}"
+                    results["steps"].append(step_data)
+                    continue
+
+                self._recent_instructions.append(instruction)
+                if len(self._recent_instructions) > self._max_recent_instructions:
+                    self._recent_instructions.pop(0)
+
+                step_data["action"] = "aiAct"
+                step_data["target"] = instruction[:80]
+
+                # Record pre-action URL for rollback
+                pre_action_url = url
+
+                try:
+                    result = self._adapter.act_planning(instruction)
+                    success = not result.get("error")
+                except Exception as e:
+                    print(f"[ExplorerAgent] act_planning failed: {e}")
+                    success = False
+                    result = {"error": str(e)}
+
+                step_data["success"] = success
+                self._action_history.append({"instruction": instruction, "success": success})
+                self._record_step(step_data, {"instruction": instruction, "type": "aiAct"})
+
+                if success:
+                    self._consecutive_no_new = 0
+                    self._last_good_url = pre_action_url
+
+                    # Step 6b: Display defect detection via aiAssert
+                    defect = self._check_display_defect()
+                    if defect:
+                        step_data["defect"] = defect
+                        results["gaps_found"].append({
+                            "fingerprint": f"{url}:display:{defect}",
+                            "category": "display_defect",
+                            "description": defect,
+                            "screenshot_path": step_data.get("screenshot_path", ""),
+                            "page_url": url,
+                        })
+                else:
+                    # Step 6c: Rollback to last known good state
+                    self._consecutive_no_new += 1
+                    if self._last_good_url and self._last_good_url != url:
+                        print(f"[ExplorerAgent] Rolling back to {self._last_good_url}")
+                        try:
+                            self._adapter.act_planning(f"导航到 {self._last_good_url}")
+                        except Exception:
+                            try:
+                                self._adapter.navigate(self._last_good_url)
+                            except Exception:
+                                pass
 
             self._step_count += 1
             results["steps_taken"] = self._step_count
+            results["steps"].append(step_data)
+
+            if on_step:
+                try:
+                    on_step(step_data, results)
+                except Exception:
+                    pass
+
+        self._finalize_path(results)
+
+        # Extract experience from this exploration
+        self._extract_experience(results.get("path_id", ""))
+
+        # Generate exploration report
+        self._generate_report(results.get("path_id", ""))
 
         self._adapter.disconnect()
+
         return results
 
     def _is_complete(self) -> bool:
-        """Check if exploration should stop."""
+        """Check if exploration should stop. Three gates: steps / saturation / wall clock."""
         if self._step_count >= self._stop.max_steps:
             return True
         if self._consecutive_no_new >= self._stop.saturation_steps:
             return True
+        import time
+        if time.time() - self._explore_start_time >= self._stop.max_wall_clock_sec:
+            return True
         return False
 
-    def _analyze(self, screenshot: bytes, requirements: dict = None) -> StructuredAnalysis:
-        """Analyze screenshot with VL model (placeholder for now)."""
-        # TODO: Integrate with actual VL model
-        context = {}
-        if requirements:
-            context["functional_points"] = requirements.get("functional_points", [])
-            context["acceptance_criteria"] = requirements.get("acceptance_criteria", [])
-        return StructuredAnalysis(
-            page_type="unknown",
-            component_tags=[],
-            action_tags=[],
-            gap_category=None,
-            page_summary="",
-            elements_description="",
-            gap_description=None,
-        )
+    def _check_display_defect(self) -> str | None:
+        """Run aiAssert to detect display defects after an action. Returns defect description or None."""
+        try:
+            self._adapter.assert_page(
+                "页面正常显示，没有白屏、空白区域、报错弹窗、布局错位或元素重叠。"
+                "如果有异常，说明具体问题。如果没有异常，回答'正常'。"
+            )
+            return None
+        except Exception as e:
+            err = str(e)
+            if "正常" not in err and len(err) > 5:
+                return err[:200]
+            return None
 
-    def _compare_expectation(self, expected: dict, actual: dict) -> dict:
-        """Compare expected vs actual using ExpectationComparator."""
-        return self._comparator.compare(expected, actual)
+    def get_exploration_tree(self) -> dict:
+        """Return the exploration tree for visualization."""
+        return {
+            "pages": list(self._discovered_pages.values()),
+            "path_id": self._path_id,
+            "total_pages": len(self._discovered_pages),
+            "visited_pages": sum(1 for p in self._discovered_pages.values() if p.get("visited")),
+            "cases_generated": len(self._all_generated_cases),
+        }
 
-    def _decide(self, analysis: StructuredAnalysis, strategy: str) -> dict | None:
-        """Decide next action based on analysis (placeholder for now)."""
-        # TODO: Integrate with LLM decision model
-        return None
+    def _save_single_case(self, case: dict):
+        """Save one test case to database."""
+        if not self._store:
+            return
+        try:
+            import json
+            self._store.add_test_case(
+                name=case.get("name", ""),
+                priority=case.get("priority", "P2"),
+                source="exploration",
+                steps_json=json.dumps(case.get("steps", []), ensure_ascii=False),
+                exploration_path=case.get("exploration_path", ""),
+                page_url=case.get("page_url", ""),
+            )
+        except Exception as e:
+            print(f"[ExplorerAgent] Save case failed: {e}")
+
+    def _finalize_path(self, results: dict):
+        """Finalize exploration path with summary stats."""
+        if not self._store:
+            return
+        try:
+            visited = sum(1 for p in self._discovered_pages.values() if p.get("visited"))
+            total = len(self._discovered_pages)
+            coverage = (visited / total * 100) if total > 0 else 0
+            self._store.finish_path(self._path_id, {
+                "status": "completed",
+                "step_count": results.get("steps_taken", 0),
+                "pages_discovered": total,
+                "pages_deep_explored": visited,
+                "cases_generated": len(results.get("cases_generated", [])),
+                "coverage_pct": coverage,
+            })
+        except Exception as e:
+            print(f"[ExplorerAgent] Finalize path failed: {e}")
+
+    def _extract_experience(self, path_id: str):
+        """Post-exploration: extract rules, patterns, and metrics."""
+        if not path_id:
+            return
+        try:
+            from src.storage.experience_store import ExperienceStore
+            from src.core.explorer.rule_engine import RuleEngine
+            from src.core.explorer.experience_extractor import ExperienceExtractor
+
+            exp_store = ExperienceStore()
+            rule_engine = RuleEngine(exp_store, self._store)
+            extractor = ExperienceExtractor(rule_engine, exp_store, self._store)
+            result = extractor.analyze_path(path_id)
+            if result:
+                print(f"[ExplorerAgent] Experience: {result['rules_extracted']} rules, "
+                      f"quality={result['quality_score']:.2f}")
+            exp_store.close()
+        except Exception as e:
+            print(f"[ExplorerAgent] Experience extraction failed: {e}")
+
+    def _generate_report(self, path_id: str):
+        """Generate Markdown exploration report."""
+        if not path_id:
+            return
+        try:
+            from src.storage.experience_store import ExperienceStore
+            from src.core.explorer.report_generator import ReportGenerator
+
+            exp_store = ExperienceStore()
+            gen = ReportGenerator(exp_store, self._store)
+            report_path = gen.generate_and_save(path_id)
+            if report_path:
+                print(f"[ExplorerAgent] Report: {report_path}")
+            exp_store.close()
+        except Exception as e:
+            print(f"[ExplorerAgent] Report generation failed: {e}")
+
+    def _record_page(self, url, page_type, summary, is_new, elements=None):
+        """Record page node in knowledge graph with interactive elements."""
+        if not self._store:
+            return
+        try:
+            import json
+            elements_json = json.dumps(elements or [], ensure_ascii=False) if elements else ""
+            self._store.upsert_page_node(
+                url=url, page_type=page_type,
+                title=(summary or "")[:200],
+                elements_json=elements_json[:2000],
+                depth=self._step_count,
+            )
+        except Exception as e:
+            print(f"[ExplorerAgent] Record page failed: {e}")
+
+    def _record_step(self, step_data, action):
+        """Record exploration step in path."""
+        if not self._store:
+            return
+        try:
+            action_type = action.get("type", action.get("instruction", "aiAct")[:20] if action.get("instruction") else "")
+            self._store.record_step(self._path_id, {
+                "step_number": step_data.get("step", 0),
+                "from_url": self._current_url,
+                "to_url": step_data.get("page_url", ""),
+                "from_page_type": step_data.get("page_type", ""),
+                "to_page_type": "",
+                "action": action_type,
+                "element_text": action.get("target", action.get("instruction", "")[:50]),
+                "element_type": "",
+                "success": 1 if step_data.get("success") else 0,
+                "screenshot_path": step_data.get("screenshot_path", ""),
+            })
+        except Exception as e:
+            print(f"[ExplorerAgent] Record step failed: {e}")
+
+    def _save_cases_to_db(self, cases: list[dict], target: str):
+        """Save generated cases to database (legacy, kept for compatibility)."""
+        pass  # Cases are now saved incrementally

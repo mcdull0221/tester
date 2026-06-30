@@ -36,6 +36,15 @@ class MockAdapter(BaseAdapter):
     def disconnect(self):
         self._connected = False
 
+    def act_planning(self, prompt: str) -> dict:
+        return {"ok": True}
+
+    def query_page(self, question: str) -> dict:
+        return {"page_type": "list_page", "page_summary": "test page", "key_elements": [{"text": "test", "type": "button"}]}
+
+    def act_instant(self, action_type: str, target: str, value: str = "") -> dict:
+        return {"ok": True}
+
 
 def test_stop_conditions_defaults():
     sc = StopConditions()
@@ -77,3 +86,8 @@ def test_explorer_agent_explore_with_requirements():
         results = agent.explore("http://test.com", requirements=requirements)
         assert "gaps_found" in results
         assert "cases_generated" in results
+        assert "path_id" in results
+
+        # Cleanup: close store to release SQLite file lock
+        if agent._store:
+            agent._store.close()

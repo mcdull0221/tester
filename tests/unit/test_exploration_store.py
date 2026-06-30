@@ -55,3 +55,26 @@ class TestExplorationStore:
         report_id = store.insert(module_name="测试", url="http://test.com")
         store.delete(report_id)
         assert store.get(report_id) is None
+
+    def test_count(self, store):
+        """Count total exploration reports."""
+        assert store.count() == 0
+        store.insert(module_name="A", url="http://a.com")
+        store.insert(module_name="B", url="http://b.com")
+        assert store.count() == 2
+
+    def test_count_pages(self, store):
+        """Count unique explored pages by URL."""
+        store.insert(module_name="A", url="http://a.com/page1")
+        store.insert(module_name="B", url="http://a.com/page1")
+        store.insert(module_name="C", url="http://a.com/page2")
+        assert store.count_pages() == 2
+
+    def test_get_platform_distribution(self, store):
+        """Get platform distribution from explored URLs."""
+        store.insert(module_name="A", url="https://app.example.com/page1")
+        store.insert(module_name="B", url="https://app.example.com/page2")
+        store.insert(module_name="C", url="https://www.taobao.com/item")
+        dist = store.get_platform_distribution()
+        assert dist["示例平台"] == 2
+        assert dist["淘宝"] == 1

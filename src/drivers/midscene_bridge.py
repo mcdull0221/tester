@@ -197,6 +197,23 @@ class MidsceneBridge:
         """Navigate the current page to a URL."""
         return self._post('/api/navigate', {'url': url, 'timeout': timeout})
 
+    def go_back(self) -> dict:
+        """Navigate back one page (deterministic, no AI)."""
+        return self._post('/api/go-back', {})
+
+    def get_page_info(self) -> dict:
+        """Get current page URL and title (deterministic, no AI)."""
+        return self._post('/api/page-info', {})
+
+    def slider_drag(self, selector: str = '', track_selector: str = '') -> dict:
+        """Drag slider captcha to right end via Playwright DOM (deterministic)."""
+        body = {}
+        if selector:
+            body['selector'] = selector
+        if track_selector:
+            body['trackSelector'] = track_selector
+        return self._post('/api/slider-drag', body)
+
     # ── AI Actions ─────────────────────────────────────────────────────────
 
     def tap(self, target: str) -> dict:
@@ -230,20 +247,29 @@ class MidsceneBridge:
 
     def act(self, prompt: str, *, deep_think: bool = False) -> dict:
         """Complex natural-language instruction with auto-planning."""
-        return self._post('/api/act', {'prompt': prompt, 'deepThink': deep_think})
+        return self._post('/api/act', {'prompt': prompt, 'deepThink': deep_think}, timeout=300)
 
     def query(self, prompt: str) -> Any:
-        resp = self._post('/api/query', {'prompt': prompt})
+        resp = self._post('/api/query', {'prompt': prompt}, timeout=300)
         return resp.get('result')
 
     # ── Screenshot ─────────────────────────────────────────────────────────
 
-    def screenshot(self, filepath: str = '') -> dict:
+    def screenshot(self, filepath: str = '', *, timeout: float = 30) -> dict:
         """Take screenshot. If filepath given, saves to disk; else returns base64."""
         body = {}
         if filepath:
             body['filepath'] = filepath
-        return self._post('/api/screenshot', body)
+        last_err = None
+        for attempt in range(3):
+            try:
+                return self._post('/api/screenshot', body, timeout=timeout)
+            except (TimeoutError, ConnectionError, RuntimeError) as e:
+                last_err = e
+                if attempt < 2:
+                    logger.warning(f"[Bridge] Screenshot attempt {attempt+1} failed: {e}, retrying...")
+                    time.sleep(1)
+        raise last_err
 
     # ── Health ─────────────────────────────────────────────────────────────
 
