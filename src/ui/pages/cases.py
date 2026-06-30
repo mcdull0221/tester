@@ -421,11 +421,12 @@ def _render_batch_checkbox_table(cases: list) -> list[str]:
         df_data.append({
             "选择": False,
             "用例编号": cid,
-            "所属模块": _attr(c, "module_path", "")[:35],
             "测试标题": _attr(c, "test_item", "")[:50],
             "优先级": _attr(c, "priority", ""),
-            "测试类型": _attr(c, "case_type", ""),
+            "平台": _attr(c, "exec_mode", "dom"),
             "状态": _attr(c, "status", ""),
+            "来源": _attr(c, "source_type", ""),
+            "所属模块": _attr(c, "module_path", "")[:35],
         })
 
     df = pd.DataFrame(df_data)
@@ -437,13 +438,14 @@ def _render_batch_checkbox_table(cases: list) -> list[str]:
         column_config={
             "选择": st.column_config.CheckboxColumn("选择", width="small"),
             "用例编号": st.column_config.TextColumn(width="small"),
-            "所属模块": st.column_config.TextColumn(width="medium"),
             "测试标题": st.column_config.TextColumn(width="large"),
             "优先级": st.column_config.TextColumn(width="small"),
-            "测试类型": st.column_config.TextColumn(width="small"),
+            "平台": st.column_config.TextColumn(width="small"),
             "状态": st.column_config.TextColumn(width="small"),
+            "来源": st.column_config.TextColumn(width="small"),
+            "所属模块": st.column_config.TextColumn(width="medium"),
         },
-        disabled=["用例编号", "所属模块", "测试标题", "优先级", "测试类型", "状态"],
+        disabled=["用例编号", "测试标题", "优先级", "平台", "状态", "来源", "所属模块"],
         key="cases_data_editor",
         num_rows="fixed",
     )
@@ -697,13 +699,7 @@ def show():
     db_path = resolve_db_path(args, config)
 
     # 用例类型 Tab
-    tab_func, tab_api = st.tabs(["功能测试用例", "API 接口用例"])
-
-    with tab_func:
-        _render_functional_cases(db_path)
-
-    with tab_api:
-        _render_api_cases(db_path)
+    _render_functional_cases(db_path)
 
 
 def _render_functional_cases(db_path: str):
@@ -723,16 +719,29 @@ def _render_functional_cases(db_path: str):
             st.divider()
 
         # ── Filters ─────────────────────────
-        col1, col2, col3 = st.columns(3)
+        col1, col2, col3, col4, col5 = st.columns(5)
         with col1:
             status_filter = st.selectbox(
                 "状态", ["全部", "启用", "禁用", "废弃"], key="case_status"
             )
         with col2:
+            platform_filter = st.selectbox(
+                "平台", ["全部", "dom", "visual", "api"],
+                format_func=lambda x: {
+                    "全部": "全部", "dom": "DOM", "visual": "Visual", "api": "API"
+                }[x],
+                key="case_platform",
+            )
+        with col3:
+            source_filter = st.selectbox(
+                "来源", ["全部", "手工录入", "AI生成", "XMind导入", "Excel导入"],
+                key="case_source",
+            )
+        with col4:
             review_filter = st.selectbox(
                 "评审", ["全部", "待评审", "评审通过", "需修改", "评审不通过"], key="case_review"
             )
-        with col3:
+        with col5:
             search_text = st.text_input(
                 "🔍 搜索",
                 placeholder="编号/测试项/模块...",
@@ -752,9 +761,13 @@ def _render_functional_cases(db_path: str):
             kwargs["module_path"] = selected_module
         cases = store.list_all(**kwargs)
 
-        # Python-side filtering for review and search
+        # Python-side filtering for review, platform, source, and search
         if review_filter != "全部":
             cases = [c for c in cases if _attr(c, "review_status", "") == review_filter]
+        if platform_filter != "全部":
+            cases = [c for c in cases if _attr(c, "exec_mode", "dom") == platform_filter]
+        if source_filter != "全部":
+            cases = [c for c in cases if _attr(c, "source_type", "") == source_filter]
         if search_text:
             q = search_text.lower()
             cases = [c for c in cases if (

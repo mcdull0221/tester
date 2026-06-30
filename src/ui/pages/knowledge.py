@@ -1,372 +1,268 @@
-"""Knowledge Base page — search, POKB browser, and document upload management."""
+"""Knowledge Base page — browse page graph, component strategies, and interaction cache."""
 
-import os
-import tempfile
-from pathlib import Path
+from __future__ import annotations
 
 import streamlit as st
 
-from src.ui.components import section_header
+from src.ui.components import kpi_row, section_header
 
 
 def show():
     st.title("📚 知识库")
 
-    from src.utils.config import load_config
-    config = load_config()
-    project_name = config.get("project", {}).get("name", "default")
-
-    # ── Stats ────────────────────────────────────────
     try:
-        from src.drivers.pokb import PageObjectKB
-        from src.knowledge.doc_index_store import DocIndexStore
-        from src.knowledge.knowledge_store import KnowledgeStore
-
-        pokb = PageObjectKB()
-        doc_store = DocIndexStore()
-        kb = KnowledgeStore()
-
-        health = pokb.get_health_summary()
-        doc_count = doc_store.count()
-        try:
-            kb_stats = kb.get_collection_stats()
-            chunk_count = kb_stats.get("chunk_count", 0)
-        except Exception:
-            chunk_count = 0
-
-        cols = st.columns(4)
-        cols[0].metric("POKB 条目", health.get("active_entries", 0))
-        cols[1].metric("累计自愈", health.get("total_heals", 0))
-        cols[2].metric("文档", doc_count)
-        cols[3].metric("知识片段", chunk_count)
-
-        pokb.close()
-        kb.close()
-        # Keep doc_store open for the rest of the page
+        from src.storage.knowledge_graph_store import KnowledgeGraphStore
+        kg = KnowledgeGraphStore()
     except Exception as e:
-        st.warning(f"无法加载知识库统计: {e}")
-        doc_store = None
+        st.error(f"无法加载知识图谱数据库: {e}")
+        return
 
-    # ── Tab Layout ─────────────────────────────────────
-    tab_search, tab_upload, tab_docs, tab_pokb = st.tabs([
-        "🔍 搜索", "📤 上传文档", "📋 文档列表", "🗂️ POKB 浏览器",
+    try:
+        pages = kg.list_all_pages()
+        patterns = kg._conn.execute(
+            "SELECT * FROM interaction_patterns ORDER BY updated_at DESC"
+        ).fetchall()
+        patterns = [dict(r) for r in patterns]
+        cache = kg._conn.execute(
+            "SELECT * FROM interaction_cache ORDER BY hit_count DESC"
+        ).fetchall()
+        cache = [dict(r) for r in cache]
+    finally:
+        kg.close()
+
+    kpi_row([
+        ("已探索页面", len(pages), None),
+        ("组件策略", len(patterns), None),
+        ("操作缓存", len(cache), None),
     ])
 
-    with tab_search:
-        _render_search_tab()
+    st.divider()
 
-    with tab_upload:
-        _render_upload_tab(project_name, doc_store)
+    tab_graph, tab_patterns, tab_cache = st.tabs([
+        "🗺️ 页面图谱", "🧩 组件策略", "💾 操作缓存",
+    ])
 
-    with tab_docs:
-        _render_document_list(project_name, doc_store)
+    with tab_graph:
+        _render_page_graph(pages)
 
-    with tab_pokb:
-        _render_pokb_tab()
+    with tab_patterns:
+        _render_patterns(patterns)
 
-    if doc_store:
-        doc_store.close()
-
-
-# ── Search Tab ────────────────────────────────────────────────
-
-def _render_search_tab():
-    """Render knowledge base search interface."""
-    section_header("知识库搜索")
-
-    query = st.text_input("搜索查询", placeholder="输入关键词搜索文档和页面元素...")
-
-    if query:
-        from src.knowledge.rag_engine import RAGEngine
-        rag = RAGEngine()
-
-        try:
-            results = rag.search(query, top_k=5)
-
-            if results:
-                st.markdown(f"**搜索结果 ({len(results)} 条):**")
-                for i, r in enumerate(results):
-                    with st.expander(f"{i+1}. {r.get('title', 'Untitled')[:80]}"):
-                        st.markdown(r.get("content", "")[:500])
-                        st.caption(f"来源: {r.get('source', 'N/A')} | 得分: {r.get('score', 0):.3f}")
-            else:
-                st.info("未找到匹配结果")
-        except Exception as e:
-            st.warning(f"搜索失败: {e}")
-        finally:
-            rag.close()
+    with tab_cache:
+        _render_cache(cache)
 
 
-# ── Upload Tab ────────────────────────────────────────────────
+# ── Page Graph Tab ────────────────────────────────────────────
 
-def _render_upload_tab(project_name: str, doc_store):
-    """Render document upload interface."""
-    section_header("上传文档", "上传需求文档、设计稿、测试规范等到知识库")
 
-    col1, col2 = st.columns(2)
-    with col1:
-        module_name = st.text_input(
-            "模块名称 (可选)",
-            placeholder="如: 登录模块、支付模块",
-            key="kb_upload_module",
-            help="用于按模块检索和过滤",
-        )
-    with col2:
-        upload_project = st.text_input(
-            "项目名称",
-            value=project_name,
-            key="kb_upload_project",
-        )
+def _render_page_graph(pages: list[dict]):
+    section_header("页面图谱", "所有已探索的页面及其属性")
 
-    uploaded_files = st.file_uploader(
-        "选择文档文件",
-        type=["md", "txt", "pdf", "docx", "html", "htm", "xlsx", "xmind"],
-        accept_multiple_files=True,
-        key="kb_file_uploader",
-        help="支持 Markdown、纯文本、PDF、Word、HTML、Excel、XMind 格式",
+    if not pages:
+        st.info("暂无已探索页面。请先运行探索性测试。")
+        return
+
+    search = st.text_input(
+        "搜索页面",
+        placeholder="输入标题、URL 或页面类型关键词...",
+        key="kb_page_search",
     )
 
-    if not uploaded_files:
-        st.info("请选择要上传的文档文件。支持批量上传。")
+    if search:
+        kw = search.lower()
+        pages = [
+            p for p in pages
+            if kw in (p.get("title", "") or "").lower()
+            or kw in (p.get("url", "") or "").lower()
+            or kw in (p.get("page_type", "") or "").lower()
+        ]
+
+    section_header(f"页面列表 ({len(pages)})")
+
+    if not pages:
+        st.info("无匹配的页面。")
         return
 
-    st.caption(f"已选择 {len(uploaded_files)} 个文件:")
+    import pandas as pd
+    rows = []
+    for p in pages:
+        rows.append({
+            "标题": (p.get("title", "") or "")[:60],
+            "URL": (p.get("url", "") or "")[:80],
+            "页面类型": p.get("page_type", "未知"),
+            "元素数": p.get("element_count", 0),
+            "深度分": round(p.get("depth_score", 0), 2),
+            "探索时间": (p.get("explored_at", "") or "")[:16],
+        })
 
-    for f in uploaded_files:
-        st.caption(f"  • {f.name} ({_format_size_file(f.size)})")
+    st.dataframe(
+        pd.DataFrame(rows),
+        width="stretch",
+        hide_index=True,
+        height=min(400, 40 + len(rows) * 35),
+    )
 
-    if st.button("🚀 开始导入", type="primary", width="stretch", key="kb_start_import"):
-        _ingest_files(uploaded_files, upload_project, module_name)
+    platforms = {}
+    for p in pages:
+        url = p.get("url", "")
+        if url:
+            from urllib.parse import urlparse
+            host = urlparse(url).hostname or "未知"
+            platforms.setdefault(host, 0)
+            platforms[host] += 1
 
-
-def _ingest_files(uploaded_files, project_name: str, module_name: str):
-    """Ingest uploaded files into the knowledge base."""
-    from src.knowledge.ingestion_pipeline import IngestionPipeline
-
-    progress = st.progress(0)
-    status_text = st.empty()
-    results = []
-
-    pipeline = IngestionPipeline()
-
-    for i, uploaded in enumerate(uploaded_files):
-        status_text.text(f"正在处理: {uploaded.name} ({i+1}/{len(uploaded_files)})")
-
-        # Save to temp file
-        suffix = Path(uploaded.name).suffix
-        with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
-            tmp.write(uploaded.read())
-            tmp_path = tmp.name
-
-        try:
-            result = pipeline.ingest_file(
-                Path(tmp_path),
-                project_name=project_name,
-                module_name=module_name if module_name else None,
-            )
-            results.append({
-                "filename": uploaded.name,
-                "doc_id": result.get("doc_id", ""),
-                "chunks": result.get("chunk_count", 0),
-                "status": result.get("status", "imported"),
-            })
-        except Exception as e:
-            results.append({
-                "filename": uploaded.name,
-                "doc_id": "",
-                "chunks": 0,
-                "status": "error",
-                "error": str(e),
-            })
-        finally:
-            try:
-                os.unlink(tmp_path)
-            except OSError:
-                pass
-
-        progress.progress((i + 1) / len(uploaded_files))
-
-    status_text.empty()
-    progress.progress(1.0)
-
-    # Show results
-    imported = sum(1 for r in results if r["status"] in ("imported", "already_imported"))
-    errors = sum(1 for r in results if r["status"] == "error")
-    dupes = sum(1 for r in results if r["status"] == "already_imported")
-
-    if errors == 0:
-        msg = f"✅ 导入完成: {imported} 个文件"
-        if dupes > 0:
-            msg += f" ({dupes} 个已存在，跳过)"
-        st.success(msg)
-    else:
-        st.warning(f"导入完成: {imported} 成功, {errors} 失败")
-
-    with st.expander("导入详情", expanded=True):
-        for r in results:
-            if r["status"] == "imported":
-                st.caption(f"✅ {r['filename']} → {r['doc_id']} ({r['chunks']} 片段)")
-            elif r["status"] == "already_imported":
-                st.caption(f"⏭️ {r['filename']} → {r['doc_id']} (已存在)")
-            else:
-                st.caption(f"❌ {r['filename']} → {r.get('error', '未知错误')}")
-
-
-# ── Document List Tab ─────────────────────────────────────────
-
-def _render_document_list(project_name: str, doc_store):
-    """Render document list with delete functionality."""
-    section_header("已导入文档")
-
-    if doc_store is None:
-        st.info("文档索引存储未初始化")
-        return
-
-    try:
-        docs = doc_store.list_by_project(project_name)
-    except Exception:
-        docs = []
-
-    if not docs:
-        st.info("暂无已导入的文档。切换到「上传文档」标签导入。")
-        return
-
-    st.caption(f"共 {len(docs)} 个文档")
-
-    for doc in docs:
-        doc_id = doc.get("doc_id", "")
-        title = doc.get("doc_title", "")
-        doc_type = doc.get("doc_type", "")
-        source = doc.get("source_file", "")
-        chunks = doc.get("chunk_count", 0)
-        chars = doc.get("char_count", 0)
-        imported_at = str(doc.get("imported_at", ""))[:16]
-
-        col_info, col_del = st.columns([5, 1])
-        with col_info:
-            st.markdown(
-                f"**{title}** ({doc_type}) — {chunks} 片段, "
-                f"{_format_size_file(chars)} — {imported_at}"
-            )
-            st.caption(f"  ID: {doc_id} | 来源: {source}")
-        with col_del:
-            if st.button("🗑️", key=f"del_doc_{doc_id}", help="删除此文档"):
-                try:
-                    # Also delete from KnowledgeStore (ChromaDB)
-                    try:
-                        from src.knowledge.knowledge_store import KnowledgeStore
-                        kb = KnowledgeStore()
-                        kb.delete_document(doc_id)
-                        kb.close()
-                    except Exception:
-                        pass
-
-                    doc_store.delete(doc_id)
-                    st.success(f"文档 '{title}' 已删除")
-                    st.rerun()
-                except Exception as e:
-                    st.error(f"删除失败: {e}")
-
-
-# ── POKB Tab ──────────────────────────────────────────────────
-
-def _render_pokb_tab():
-    """Render Page Object Knowledge Base browser with vision crawl."""
-    section_header("POKB 页面对象库")
-
-    try:
-        from src.drivers.pokb import PageObjectKB
-        pokb = PageObjectKB()
-
-        # ── Vision crawl section ──
-        with st.expander("👁️ 视觉爬取 (自动发现页面元素)", expanded=False):
-            col_url, col_name = st.columns([3, 2])
-            with col_url:
-                crawl_url = st.text_input(
-                    "页面 URL",
-                    value="http://localhost:8501/",
-                    placeholder="http://localhost:8501/#/cases",
-                    key="pokb_crawl_url",
-                    help="要爬取的页面地址，支持完整 URL 或相对路径",
-                )
-            with col_name:
-                crawl_name = st.text_input(
-                    "页面名称 (可选)",
-                    placeholder="如: 用例管理",
-                    key="pokb_crawl_name",
-                    help="留空则自动推断",
-                )
-
-            col_btn, col_status = st.columns([1, 3])
-            with col_btn:
-                if st.button("🔍 开始爬取", type="primary", width="stretch", key="pokb_crawl_btn"):
-                    _run_vision_crawl(crawl_url, crawl_name)
-
+    if platforms:
         st.divider()
-
-        entries = pokb.list_recent(limit=50)
-
-        if entries:
-            st.markdown(f"**最近条目 ({len(entries)}):**")
-            for entry in entries[:20]:
-                source_badge = "👁️" if entry.get('source') == 'vision_crawler' else "🤖"
-                st.markdown(
-                    f"- {source_badge} **{entry.get('element_name', '')}** → "
-                    f"`{entry.get('primary_selector', '')}` "
-                    f"({entry.get('page_name', '')})"
-                )
-
-            if len(entries) > 20:
-                st.caption(f"... 还有 {len(entries) - 20} 条")
-        else:
-            st.info("POKB 中没有条目。执行测试后自动收录页面元素，或使用视觉爬取。")
-        pokb.close()
-    except Exception:
-        pass
+        section_header("平台分布")
+        for host, count in sorted(platforms.items(), key=lambda x: -x[1]):
+            st.markdown(f"  🌐 **{host}** — {count} 个页面")
 
 
-def _run_vision_crawl(url: str, name: str):
-    """Execute vision crawl and show results."""
-    from src.utils.config import get_midscene_config
+# ── Component Patterns Tab ────────────────────────────────────
 
-    mc = get_midscene_config()
-    if not mc.get('api_key'):
-        st.error("未配置 Midscene API Key，请在设置页面配置")
+
+def _render_patterns(patterns: list[dict]):
+    section_header("组件交互策略", "自动学习的组件类型与最佳交互策略")
+
+    if not patterns:
+        st.info("暂无组件策略数据。执行探索性测试后，系统会自动学习组件交互模式。")
         return
 
-    progress = st.progress(0)
-    status_text = st.empty()
-    status_text.text(f"正在爬取: {url} ...")
+    search = st.text_input(
+        "搜索策略",
+        placeholder="输入平台或组件类型关键词...",
+        key="kb_pattern_search",
+    )
 
-    try:
-        from src.drivers.pokb_vision_crawler import VisionCrawler
-        crawler = VisionCrawler(midscene_config=mc, headless=True)
-        po_ids = crawler.crawl_page(url, name)
+    if search:
+        kw = search.lower()
+        patterns = [
+            p for p in patterns
+            if kw in (p.get("platform", "") or "").lower()
+            or kw in (p.get("component_type", "") or "").lower()
+            or kw in (p.get("recommended_strategy", "") or "").lower()
+        ]
 
-        progress.progress(1.0)
-        status_text.empty()
+    section_header(f"策略列表 ({len(patterns)})")
 
-        if po_ids:
-            st.success(f"✅ 发现并注册 {len(po_ids)} 个页面元素")
-            with st.expander("查看详情"):
-                for pid in po_ids:
-                    st.caption(f"• {pid}")
-        else:
-            st.warning("⚠️ 未发现任何可交互元素 (可能页面加载失败或无需交互的元素)")
-    except Exception as e:
-        progress.progress(1.0)
-        status_text.empty()
-        st.error(f"爬取失败: {e}")
+    import pandas as pd
+    rows = []
+    for p in patterns:
+        success_rate = p.get("success_rate", 0)
+        rate_str = f"{success_rate * 100:.0f}%" if success_rate else "N/A"
+        rows.append({
+            "平台": p.get("platform", ""),
+            "组件类型": p.get("component_type", ""),
+            "推荐策略": p.get("recommended_strategy", ""),
+            "成功率": rate_str,
+            "样本数": p.get("sample_count", 0),
+            "更新时间": (p.get("updated_at", "") or "")[:16],
+        })
+
+    st.dataframe(
+        pd.DataFrame(rows),
+        width="stretch",
+        hide_index=True,
+        height=min(400, 40 + len(rows) * 35),
+    )
+
+    st.divider()
+    section_header("策略统计")
+
+    platforms = {}
+    for p in patterns:
+        plat = p.get("platform", "未知")
+        platforms.setdefault(plat, {"count": 0, "total_rate": 0.0})
+        platforms[plat]["count"] += 1
+        platforms[plat]["total_rate"] += p.get("success_rate", 0)
+
+    cols = st.columns(min(len(platforms), 4))
+    for i, (plat, info) in enumerate(sorted(platforms.items(), key=lambda x: -x[1]["count"])):
+        with cols[i % len(cols)]:
+            avg_rate = info["total_rate"] / info["count"] if info["count"] else 0
+            st.metric(
+                plat,
+                f"{info['count']} 策略",
+                delta=f"平均成功率 {avg_rate * 100:.0f}%",
+            )
 
 
-# ── Helpers ──────────────────────────────────────────────────
+# ── Interaction Cache Tab ─────────────────────────────────────
 
-def _format_size_file(size_bytes: int) -> str:
-    """Format bytes to human-readable string."""
-    if size_bytes == 0:
-        return "0 B"
-    for unit in ["B", "KB", "MB", "GB"]:
-        if size_bytes < 1024:
-            return f"{size_bytes:.1f} {unit}"
-        size_bytes /= 1024
-    return f"{size_bytes:.1f} TB"
+
+def _render_cache(cache: list[dict]):
+    section_header("操作缓存", "交互操作的定位策略缓存，减少视觉模型调用")
+
+    if not cache:
+        st.info("暂无操作缓存数据。执行测试后系统会自动缓存成功的交互定位策略。")
+        return
+
+    search = st.text_input(
+        "搜索缓存",
+        placeholder="输入平台、操作描述或定位策略关键词...",
+        key="kb_cache_search",
+    )
+
+    if search:
+        kw = search.lower()
+        cache = [
+            c for c in cache
+            if kw in (c.get("platform", "") or "").lower()
+            or kw in (c.get("action_desc", "") or "").lower()
+            or kw in (c.get("locator_hint", "") or "").lower()
+            or kw in (c.get("strategy", "") or "").lower()
+        ]
+
+    success_only = st.checkbox("仅显示成功记录", key="kb_cache_success_only")
+    if success_only:
+        cache = [c for c in cache if c.get("success")]
+
+    section_header(f"缓存记录 ({len(cache)})")
+
+    import pandas as pd
+    rows = []
+    for c in cache:
+        rows.append({
+            "平台": c.get("platform", ""),
+            "页面签名": (c.get("page_signature", "") or "")[:40],
+            "操作描述": (c.get("action_desc", "") or "")[:40],
+            "定位策略": c.get("strategy", ""),
+            "定位提示": (c.get("locator_hint", "") or "")[:50],
+            "状态": "✅ 成功" if c.get("success") else "❌ 失败",
+            "命中次数": c.get("hit_count", 0),
+            "更新时间": (c.get("updated_at", "") or "")[:16],
+        })
+
+    st.dataframe(
+        pd.DataFrame(rows),
+        width="stretch",
+        hide_index=True,
+        height=min(500, 40 + len(rows) * 35),
+    )
+
+    st.divider()
+    section_header("缓存统计")
+
+    total = len(cache)
+    successes = sum(1 for c in cache if c.get("success"))
+    total_hits = sum(c.get("hit_count", 0) for c in cache)
+
+    kpi_row([
+        ("总缓存数", total, None),
+        ("成功记录", successes, None),
+        ("失败记录", total - successes, None),
+        ("总命中次数", total_hits, None),
+    ])
+
+    strategies = {}
+    for c in cache:
+        s = c.get("strategy", "未知") or "未知"
+        strategies.setdefault(s, {"count": 0, "hits": 0})
+        strategies[s]["count"] += 1
+        strategies[s]["hits"] += c.get("hit_count", 0)
+
+    if strategies:
+        st.divider()
+        section_header("策略分布")
+        for s, info in sorted(strategies.items(), key=lambda x: -x[1]["hits"]):
+            st.markdown(f"  🔧 **{s}** — {info['count']} 条记录, {info['hits']} 次命中")

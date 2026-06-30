@@ -202,6 +202,90 @@ async function handleQuery(body) {
 }
 
 /**
+ * POST /api/go-back
+ * Navigate back one page (deterministic, no AI).
+ */
+async function handleGoBack() {
+  ensureAgent();
+  await page.goBack();
+  await page.waitForTimeout(1000);
+  return { ok: true, url: page.url() };
+}
+
+/**
+ * POST /api/page-info
+ * Get current page URL and title (deterministic, no AI).
+ */
+async function handlePageInfo() {
+  ensureAgent();
+  return { ok: true, url: page.url(), title: await page.title() };
+}
+
+/**
+ * POST /api/slider-drag
+ * Drag slider captcha to the right end using Playwright DOM (deterministic, no AI).
+ * Params: selector (CSS selector for slider handle), optional trackSelector
+ */
+async function handleSliderDrag(body) {
+  ensureAgent();
+  const { selector, trackSelector } = body;
+
+  // Find slider handle
+  const sliderSel = selector || '[name="captcha-action"], .slider-btn, .captcha-slider';
+  const slider = await page.locator(sliderSel).first();
+  if (!(await slider.isVisible({ timeout: 3000 }).catch(() => false))) {
+    return { ok: false, error: 'Slider handle not found' };
+  }
+
+  const sliderBox = await slider.boundingBox();
+  if (!sliderBox) return { ok: false, error: 'Cannot get slider bounding box' };
+
+  // Find track: use the parent element of the slider (the track container)
+  let trackBox = null;
+  try {
+    const parent = await slider.locator('..').first();
+    trackBox = await parent.boundingBox();
+  } catch (_) {}
+
+  // Fallback: find by track selector
+  if (!trackBox) {
+    try {
+      const trackSel = trackSelector || '[id*="captcha"], [class*="captcha"]';
+      const track = await page.locator(trackSel).first();
+      trackBox = await track.boundingBox();
+    } catch (_) {}
+  }
+
+  // Final fallback: estimate track extends 400px right of slider
+  if (!trackBox) {
+    trackBox = { x: sliderBox.x - 10, width: sliderBox.width + 400, y: sliderBox.y };
+  }
+
+  const startX = sliderBox.x + sliderBox.width / 2;
+  const startY = sliderBox.y + sliderBox.height / 2;
+  // End at track right edge minus half slider width (slider center at track end)
+  const endX = trackBox.x + trackBox.width - sliderBox.width / 2;
+
+  // Slow human-like drag
+  await page.mouse.move(startX, startY);
+  await page.waitForTimeout(200);
+  await page.mouse.down();
+  await page.waitForTimeout(100);
+  const steps = 25;
+  for (let i = 0; i < steps; i++) {
+    const progress = (i + 1) / steps;
+    const eased = progress * progress * (3 - 2 * progress); // ease-in-out
+    const curX = startX + (endX - startX) * eased;
+    await page.mouse.move(curX, startY);
+    await page.waitForTimeout(15 + (i % 5) * 8);
+  }
+  await page.mouse.up();
+  await page.waitForTimeout(2500);
+
+  return { ok: true, startX: Math.round(startX), endX: Math.round(endX) };
+}
+
+/**
  * POST /api/screenshot
  * Take a screenshot and return as base64 (or save to file path).
  */
@@ -259,6 +343,9 @@ const routes = {
   'POST /api/action': handleAction,
   'POST /api/act': handleAct,
   'POST /api/query': handleQuery,
+  'POST /api/go-back': handleGoBack,
+  'POST /api/page-info': handlePageInfo,
+  'POST /api/slider-drag': handleSliderDrag,
   'POST /api/screenshot': handleScreenshot,
   'POST /api/destroy': handleDestroy,
   'GET /api/health': handleHealth,

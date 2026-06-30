@@ -17,6 +17,8 @@ sys.path.insert(0, str(_PROJECT_ROOT))
 # Load environment variables BEFORE any project imports
 from dotenv import load_dotenv
 load_dotenv(override=True)
+load_dotenv(".env.vl", override=True)
+load_dotenv(".env.midscene", override=True)
 
 import streamlit as st
 
@@ -68,9 +70,12 @@ if "nav_page" in st.session_state and st.session_state["nav_page"]:
 else:
         page = st.sidebar.radio(
         "导航",
-        ["📊 仪表板", "📋 测试用例", "▶️ 测试执行", "📋 测试计划", "📜 执行历史", "🐛 缺陷追踪", "📚 知识库", "🤖 AI 生成", "🤖 AI 探索", "🔬 探索性测试", "📈 趋势分析", "⏰ 定时执行", "📄 报告中心", "⚙️ 系统设置", "🔗 外部集成"],
+        ["📊 仪表板", "🚀 新建探索", "🗺️ 探索地图", "📋 测试用例", "📜 执行历史", "📊 测试报告", "📚 知识库", "⚙️ 系统设置"],
         label_visibility="collapsed",
     )
+
+# Always show sidebar radio for visual consistency
+st.session_state["current_page"] = page
 
 st.sidebar.divider()
 
@@ -78,21 +83,13 @@ st.sidebar.divider()
 
 page_map = {
     "📊 仪表板": "src.ui.pages.dashboard",
+    "🚀 新建探索": "src.ui.pages.new_exploration",
+    "🗺️ 探索地图": "src.ui.pages.exploration_map",
     "📋 测试用例": "src.ui.pages.cases",
-    "▶️ 测试执行": "src.ui.pages.execute",
-    "📋 测试计划": "src.ui.pages.plans",
-    "📜 执行历史": "src.ui.pages.executions",
-    "🐛 缺陷追踪": "src.ui.pages.defects",
+    "📜 执行历史": "src.ui.pages.history",
+    "📊 测试报告": "src.ui.pages.report",
     "📚 知识库": "src.ui.pages.knowledge",
-    "🤖 AI 生成": "src.ui.pages.generation",
-    "🤖 AI 探索": "src.ui.pages.ai_explorer",
-    "🔬 探索性测试": "src.ui.pages.explorer",
-    "📡 录制审核": "src.ui.pages.recordings",
-    "📈 趋势分析": "src.ui.pages.analytics",
-    "⏰ 定时执行": "src.ui.pages.schedule",
-    "📄 报告中心": "src.ui.pages.reports",
     "⚙️ 系统设置": "src.ui.pages.settings",
-    "🔗 外部集成": "src.ui.pages.integrations",
 }
 
 module_name = page_map.get(page)
