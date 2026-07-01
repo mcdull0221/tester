@@ -43,6 +43,7 @@ class ExplorerAgent:
         self._last_good_url: str = ""
         self._recent_instructions: list[str] = []
         self._max_recent_instructions: int = 3
+        self._last_instruction_url: str = ""
 
     def connect(self, adapter: BaseAdapter, target: str, **kwargs) -> bool:
         """Connect adapter to target."""
@@ -123,6 +124,16 @@ class ExplorerAgent:
         screenshots_dir.mkdir(exist_ok=True)
 
         while not self._is_complete():
+            # Check if Bridge is still alive
+            try:
+                health = self._adapter._bridge.health() if self._adapter._bridge else {}
+                if not health.get("ok"):
+                    print("[ExplorerAgent] Bridge not responding, stopping exploration")
+                    break
+            except Exception:
+                print("[ExplorerAgent] Bridge health check failed, stopping exploration")
+                break
+
             step_data = {
                 "step": self._step_count + 1,
                 "timestamp": time.time(),
@@ -206,8 +217,8 @@ class ExplorerAgent:
             # Step 6: Strategy-driven action (AI planning)
             instruction = strat.decide(page_info, visited_urls, visited_texts, self._step_count, url, requirements)
             if instruction:
-                # Deduplicate: skip if same instruction repeated
-                if instruction in self._recent_instructions:
+                # Deduplicate: skip if same instruction repeated on SAME page within last 2 steps
+                if instruction in self._recent_instructions[-2:] and url == self._last_instruction_url:
                     self._consecutive_no_new += 1
                     self._step_count += 1
                     results["steps_taken"] = self._step_count
@@ -217,6 +228,7 @@ class ExplorerAgent:
                     continue
 
                 self._recent_instructions.append(instruction)
+                self._last_instruction_url = url
                 if len(self._recent_instructions) > self._max_recent_instructions:
                     self._recent_instructions.pop(0)
 

@@ -42,7 +42,7 @@ class MidsceneBridge:
         port: int = 9900,
         *,
         model_config: dict | None = None,
-        startup_timeout: float = 30,
+        startup_timeout: float = 60,
     ):
         self.port = port
         self.model_config = model_config or {}
@@ -97,6 +97,22 @@ class MidsceneBridge:
                 stderr=subprocess.PIPE,
                 creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0,
             )
+            logger.info(f"[Bridge] Started node process PID={self._process.pid} on port {self.port}")
+
+            # Consume stdout/stderr to prevent pipe buffer deadlock
+            import threading
+            def _drain(pipe, label):
+                try:
+                    for line in iter(pipe.readline, b''):
+                        text = line.decode('utf-8', errors='replace').rstrip()
+                        if text:
+                            logger.debug(f"[Bridge {label}] {text}")
+                except Exception:
+                    pass
+            if self._process.stdout:
+                threading.Thread(target=_drain, args=(self._process.stdout, "stdout"), daemon=True).start()
+            if self._process.stderr:
+                threading.Thread(target=_drain, args=(self._process.stderr, "stderr"), daemon=True).start()
         except Exception as e:
             logger.error(f"[Bridge] Failed to start: {e}")
             return False
@@ -191,11 +207,33 @@ class MidsceneBridge:
             elif isinstance(storage_state, dict):
                 body['storageState'] = storage_state
 
-        return self._post('/api/start', body)
+        # Retry: Bridge may still be starting after health check timeout
+        last_err = None
+        for attempt in range(3):
+            try:
+                logger.info(f"[Bridge] Launch attempt {attempt+1}...")
+                result = self._post('/api/start', body, timeout=180)
+                logger.info(f"[Bridge] Launch succeeded: {result.get('ok', False)}")
+                return result
+            except (ConnectionError, RuntimeError) as e:
+                last_err = e
+                logger.error(f"[Bridge] Launch attempt {attempt+1} failed: {e}")
+                if attempt < 2:
+                    time.sleep(5)
+        raise last_err
 
     def navigate(self, url: str, *, timeout: int = 30000) -> dict:
         """Navigate the current page to a URL."""
-        return self._post('/api/navigate', {'url': url, 'timeout': timeout})
+        last_err = None
+        for attempt in range(3):
+            try:
+                return self._post('/api/navigate', {'url': url, 'timeout': timeout})
+            except (ConnectionError, RuntimeError) as e:
+                last_err = e
+                if attempt < 2:
+                    logger.info(f"[Bridge] Navigate attempt {attempt+1} failed, retrying in 3s...")
+                    time.sleep(3)
+        raise last_err
 
     def go_back(self) -> dict:
         """Navigate back one page (deterministic, no AI)."""
@@ -275,38 +313,85 @@ class MidsceneBridge:
 
     def health(self) -> dict:
         try:
-            return self._post('/api/health', {})
+            return self._get('/api/health')
         except Exception:
+            return {'ok': False}
+
+    def _get(self, path: str, *, timeout: float = 10) -> dict:
+        """Send GET request to the bridge."""
+        url = f'http://127.0.0.1:{self.port}{path}'
+        req = urllib.request.Request(url, headers={'Content-Type': 'application/json'})
+        try:
+            resp = urllib.request.urlopen(req, timeout=timeout)
+            return json.loads(resp.read())
+        except urllib.error.HTTPError as e:
+            body_text = e.read().decode('utf-8', errors='replace')
+            try:
+                return json.loads(body_text)
+            except Exception:
+                return {'error': body_text[:200]}
+        except urllib.error.URLError:
             return {'ok': False}
 
     # ── Internals ──────────────────────────────────────────────────────────
 
     def _wait_for_health(self) -> bool:
-        """Poll /api/health until the bridge is ready.
-
-        Node.js loading Playwright + Midscene dependencies takes time,
-        so we use a generous timeout (default 30s) with 1s polling.
-        """
+        """Poll /api/health until the bridge is ready."""
         deadline = time.time() + self._startup_timeout
         attempt = 0
         while time.time() < deadline:
             attempt += 1
+            # Check if process is still alive
+            if self._process and self._process.poll() is not None:
+                logger.error(f"[Bridge] Process died (exit code={self._process.returncode})")
+                stderr_out = ""
+                try:
+                    stderr_out = self._process.stderr.read().decode('utf-8', errors='replace')[:500]
+                except Exception:
+                    pass
+                logger.error(f"[Bridge] stderr: {stderr_out}")
+                return False
             try:
                 resp = self.health()
                 if resp.get('ok'):
                     self._ready = True
                     logger.info(f"[Bridge] Ready on port {self.port} (attempt {attempt})")
                     return True
-            except Exception:
-                pass
+                else:
+                    logger.debug(f"[Bridge] Health attempt {attempt}: {resp}")
+            except Exception as e:
+                logger.debug(f"[Bridge] Health attempt {attempt} exception: {e}")
             time.sleep(1.0)
 
-        logger.warning(
-            f"[Bridge] Health check timeout ({self._startup_timeout}s) on port {self.port}, "
-            f"but bridge process may still be running — proceeding anyway"
-        )
-        # Even if health timed out, the process might still be starting.
-        # Mark as ready so subsequent calls can retry.
+        # Wait extra time for Bridge to start (health check may timeout but process still loading)
+        logger.info("[Bridge] Waiting extra 15s for Bridge to fully start...")
+        for _ in range(15):
+            time.sleep(1.0)
+            if self._process and self._process.poll() is not None:
+                logger.error(f"[Bridge] Process died during extra wait (exit={self._process.returncode})")
+                self._ready = False
+                return False
+            try:
+                resp = self.health()
+                if resp.get('ok'):
+                    self._ready = True
+                    logger.info("[Bridge] Ready after extra wait")
+                    return True
+            except Exception:
+                pass
+
+        # Port check: is anything listening?
+        import socket
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        port_open = sock.connect_ex(('127.0.0.1', self.port)) == 0
+        sock.close()
+
+        if not port_open:
+            logger.error(f"[Bridge] Port {self.port} not listening — Bridge failed to start")
+            self._ready = False
+            return False
+
+        logger.warning(f"[Bridge] Port {self.port} is listening but health check failed — proceeding anyway")
         self._ready = True
         return True
 

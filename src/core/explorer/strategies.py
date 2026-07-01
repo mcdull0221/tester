@@ -72,16 +72,30 @@ class DeepStrategy(ExplorationStrategy):
         if "login" in page_type:
             return "在用户名输入框填入'admin'，密码输入框填入'admin'，然后点击登录按钮。"
 
-        # List page: vary actions based on step
+        # List page: vary actions based on actual elements
         if any(k in page_type for k in ["list", "列表"]) or any(k in summary for k in ["列表", "list"]):
-            list_actions = [
-                "在表格的操作列中，找到第一个'查看'或'详情'按钮并点击，进入详情页。",
-                "在表格中找到第二行数据，点击其操作列的按钮。",
-                "在页面顶部的筛选区域，点击一个下拉框并选择一个选项。",
-                "在搜索输入框中输入一个关键词，然后点击搜索按钮。",
+            key_elements = page_info.get("key_elements", [])
+
+            # Find actual interactive elements
+            buttons = [e.get("text", "") for e in key_elements
+                       if e.get("type") in ("button", "link") and e.get("text")]
+            inputs = [e.get("text", "") for e in key_elements
+                      if e.get("type") in ("input", "search") and e.get("text")]
+
+            list_actions = []
+            # Click first detail button
+            for btn in buttons[:2]:
+                if any(kw in btn for kw in ["查看", "详情", "编辑", "操作"]):
+                    list_actions.append(f"点击「{btn}」按钮。")
+            # Use search/filter if available
+            if inputs:
+                list_actions.append(f"在「{inputs[0]}」输入框中输入'测试'，然后点击搜索按钮。")
+            # Scroll and general actions
+            list_actions.extend([
                 "向下滚动页面，查看更多列表数据。",
                 "点击表格表头的排序按钮，按不同列排序。",
-            ]
+            ])
+
             used = self._page_instructions.get(page_key, [])
             for action in list_actions:
                 if action not in used:
@@ -89,24 +103,29 @@ class DeepStrategy(ExplorationStrategy):
                     return self._inject_rules(action, page_type, url)
             return "点击浏览器后退按钮，返回上一个页面。"
 
-        # Detail page: explore tabs systematically
+        # Detail page: explore tabs and buttons based on actual elements
         if any(k in page_type for k in ["detail", "详情"]) or any(k in summary for k in ["详情", "详情信息", "操作记录"]):
-            # Try to find specific tab names from summary
-            known_tabs = ["操作记录", "奖励配置", "使用规则", "基础信息", "审核记录", "变更记录"]
-            found_tabs = [t for t in known_tabs if t in summary]
+            key_elements = page_info.get("key_elements", [])
+
+            # Find actual buttons and tabs from page elements
+            buttons = [e.get("text", "") for e in key_elements
+                       if e.get("type") in ("button", "link", "tab") and e.get("text")]
+            tabs = [e.get("text", "") for e in key_elements
+                    if e.get("type") in ("tab", "navigation_item") and e.get("text")]
 
             detail_actions = []
-            if found_tabs:
-                # Use specific tab names found in summary
-                for tab in found_tabs[:3]:
-                    detail_actions.append(f"点击页面中的「{tab}」标签页，查看不同内容。")
-            else:
-                # Generic fallback: try clicking visible tab elements
+            # Click unexplored tabs
+            for tab in tabs[:3]:
+                detail_actions.append(f"点击「{tab}」标签页，查看不同内容。")
+            # Click unexplored buttons
+            for btn in buttons[:3]:
+                if btn not in ["返回", "取消", "关闭"]:
+                    detail_actions.append(f"点击「{btn}」按钮，尝试交互。")
+            # Fallbacks
+            if not detail_actions:
                 detail_actions = [
-                    "点击页面中除当前选中外的另一个标签页，查看不同内容。",
-                    "点击页面中的操作按钮（如'编辑'、'审核'、'导出'），尝试交互。",
-                    "点击页面顶部的面包屑导航或返回按钮，回到上一页。",
                     "向下滚动页面，查看完整内容。",
+                    "点击页面顶部的返回按钮，回到上一页。",
                 ]
 
             used = self._page_instructions.get(page_key, [])
@@ -114,7 +133,6 @@ class DeepStrategy(ExplorationStrategy):
                 if action not in used:
                     self._page_instructions[page_key].append(action)
                     return self._inject_rules(action, page_type, url)
-            # All used, go back
             return "点击浏览器后退按钮返回上一个页面，探索其他内容。"
 
         # Form page

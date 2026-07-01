@@ -14,10 +14,18 @@ def test_deep_list_page():
 
 def test_deep_detail_page():
     s = DeepStrategy()
-    info = {"page_type": "detail_page", "page_summary": "活动详情信息"}
+    info = {
+        "page_type": "detail_page",
+        "page_summary": "活动详情信息",
+        "key_elements": [
+            {"text": "基础信息", "type": "tab"},
+            {"text": "操作记录", "type": "tab"},
+            {"text": "编辑", "type": "button"},
+        ],
+    }
     r = s.decide(info, set(), set(), 1, "/test/detail/43")
     assert isinstance(r, str)
-    assert "标签" in r or "编辑" in r
+    assert "基础信息" in r or "操作记录" in r or "编辑" in r
 
 
 def test_deep_form_page():
