@@ -9,7 +9,7 @@ class ExplorationStrategy:
     def __init__(self, rule_engine=None):
         self._page_step_count: dict[str, int] = defaultdict(int)
         self._explored_tabs: dict[str, set] = defaultdict(set)
-        self._max_steps_per_page: int = 6
+        self._max_steps_per_page: int = 12
         self._rule_engine = rule_engine
 
     def decide(self, page_info: dict, visited_urls: set, visited_texts: set,
@@ -72,29 +72,58 @@ class DeepStrategy(ExplorationStrategy):
         if "login" in page_type:
             return "在用户名输入框填入'admin'，密码输入框填入'admin'，然后点击登录按钮。"
 
-        # List page: vary actions based on actual elements
+        # List page: explore ALL interactive elements aggressively
         if any(k in page_type for k in ["list", "列表"]) or any(k in summary for k in ["列表", "list"]):
             key_elements = page_info.get("key_elements", [])
 
-            # Find actual interactive elements
-            buttons = [e.get("text", "") for e in key_elements
-                       if e.get("type") in ("button", "link") and e.get("text")]
-            inputs = [e.get("text", "") for e in key_elements
-                      if e.get("type") in ("input", "search") and e.get("text")]
+            # Collect ALL buttons, links, and action elements
+            all_buttons = []
+            for e in key_elements:
+                text = e.get("text", "")
+                etype = e.get("type", "")
+                if not text:
+                    continue
+                # Include all buttons, links, tabs, actions
+                if etype in ("button", "link", "tab", "action", "dropdown", "icon"):
+                    all_buttons.append(text)
+                # Also include elements that look like buttons (Chinese action words)
+                elif any(kw in text for kw in ["编辑", "启用", "停用", "作废", "删除", "新增",
+                                                 "创建", "发放", "查看", "详情", "操作", "导出",
+                                                 "导入", "审批", "审核", "提交", "保存", "搜索",
+                                                 "查询", "重置", "筛选", "批量", "下载", "上传"]):
+                    all_buttons.append(text)
+
+            # De-duplicate while preserving order
+            seen = set()
+            unique_buttons = []
+            for b in all_buttons:
+                if b not in seen:
+                    seen.add(b)
+                    unique_buttons.append(b)
+
+            # Build action list: prioritize action buttons, then navigation, then general
+            action_keywords = ["编辑", "启用", "停用", "作废", "删除", "新增", "创建",
+                               "发放", "审批", "审核", "提交", "保存", "导出", "导入",
+                               "批量", "下载", "上传", "手动"]
+            nav_keywords = ["返回", "取消", "关闭"]
 
             list_actions = []
-            # Click first detail button
-            for btn in buttons[:2]:
-                if any(kw in btn for kw in ["查看", "详情", "编辑", "操作"]):
-                    list_actions.append(f"点击「{btn}」按钮。")
-            # Use search/filter if available
+            # First: action buttons (most valuable for testing)
+            for btn in unique_buttons:
+                if any(kw in btn for kw in action_keywords):
+                    list_actions.append(f"点击「{btn}」按钮，尝试操作。")
+            # Second: other buttons (查看, 详情, etc.)
+            for btn in unique_buttons:
+                if btn not in [a.split("「")[1].split("」")[0] for a in list_actions if "「" in a]:
+                    if not any(kw in btn for kw in nav_keywords):
+                        list_actions.append(f"点击「{btn}」按钮。")
+            # Third: search/filter
+            inputs = [e.get("text", "") for e in key_elements
+                      if e.get("type") in ("input", "search") and e.get("text")]
             if inputs:
                 list_actions.append(f"在「{inputs[0]}」输入框中输入'测试'，然后点击搜索按钮。")
-            # Scroll and general actions
-            list_actions.extend([
-                "向下滚动页面，查看更多列表数据。",
-                "点击表格表头的排序按钮，按不同列排序。",
-            ])
+            # Last resort: scroll
+            list_actions.append("向下滚动页面，查看更多列表数据。")
 
             used = self._page_instructions.get(page_key, [])
             for action in list_actions:
