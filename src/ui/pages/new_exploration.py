@@ -378,7 +378,7 @@ def _generate_report(results: dict, target: str):
         st.warning(f"发现 {total_gaps} 个潜在缺陷，建议逐一排查")
     if total_cases > 0:
         st.info(f"已生成 {total_cases} 个测试用例，可在「测试用例」页面查看")
-    st.info("探索结果已保存到知识库，可在「探索地图」和「知识库」页面查看详细信息")
+    st.info("探索结果已保存，可在「探索地图」页面查看详细信息")
 
 
 # ══════════════════════════════════════════════════════════════

@@ -70,7 +70,7 @@ if "nav_page" in st.session_state and st.session_state["nav_page"]:
 else:
         page = st.sidebar.radio(
         "导航",
-        ["📊 仪表板", "🚀 新建探索", "🗺️ 探索地图", "📋 测试用例", "📜 执行历史", "📊 测试报告", "📚 知识库", "⚙️ 系统设置"],
+        ["📊 仪表板", "🚀 新建探索", "🗺️ 探索地图", "📋 测试用例", "📜 执行历史", "📊 测试报告", "⚙️ 系统设置"],
         label_visibility="collapsed",
     )
 
@@ -88,7 +88,6 @@ page_map = {
     "📋 测试用例": "src.ui.pages.cases",
     "📜 执行历史": "src.ui.pages.history",
     "📊 测试报告": "src.ui.pages.report",
-    "📚 知识库": "src.ui.pages.knowledge",
     "⚙️ 系统设置": "src.ui.pages.settings",
 }
 

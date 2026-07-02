@@ -86,8 +86,8 @@ def show():
             st.session_state["nav_page"] = "📋 测试用例"
             st.rerun()
     with col3:
-        if st.button("📚 查看知识库", width="stretch"):
-            st.session_state["nav_page"] = "📚 知识库"
+        if st.button("🗺️ 探索地图", width="stretch"):
+            st.session_state["nav_page"] = "🗺️ 探索地图"
             st.rerun()
 
 
