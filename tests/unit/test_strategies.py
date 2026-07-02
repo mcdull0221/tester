@@ -49,18 +49,34 @@ def test_deep_goes_back_after_max_steps():
 
 def test_broad_returns_instruction():
     s = BroadStrategy()
-    info = {"page_type": "list_page", "page_summary": "test"}
+    info = {
+        "page_type": "list_page",
+        "page_summary": "test",
+        "key_elements": [
+            {"text": "订单管理", "type": "menu item"},
+            {"text": "用户管理", "type": "menu item"},
+            {"text": "新增", "type": "button"},
+        ],
+    }
     r = s.decide(info, set(), set(), 0, "/test")
     assert isinstance(r, str)
-    assert "菜单" in r
+    assert "订单" in r or "用户" in r or "新增" in r
 
 
 def test_broad_with_visited():
     s = BroadStrategy()
-    info = {"page_type": "list_page"}
-    r = s.decide(info, set(), {"订单管理", "用户管理"}, 0, "/test")
+    info = {
+        "page_type": "list_page",
+        "key_elements": [
+            {"text": "订单管理", "type": "menu item"},
+            {"text": "用户管理", "type": "menu item"},
+            {"text": "角色管理", "type": "menu item"},
+        ],
+    }
+    r = s.decide(info, set(), set(), 0, "/test")
     assert isinstance(r, str)
-    assert "订单管理" in r or "用户管理" in r
+    # Should return one of the menu items
+    assert any(kw in r for kw in ["订单", "用户", "角色"])
 
 
 def test_boundary_returns_instruction():

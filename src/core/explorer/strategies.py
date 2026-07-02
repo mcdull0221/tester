@@ -9,6 +9,7 @@ class ExplorationStrategy:
     def __init__(self, rule_engine=None):
         self._page_step_count: dict[str, int] = defaultdict(int)
         self._explored_tabs: dict[str, set] = defaultdict(set)
+        self._page_instructions: dict[str, list[str]] = defaultdict(list)
         self._max_steps_per_page: int = 12
         self._rule_engine = rule_engine
 
@@ -40,14 +41,6 @@ class ExplorationStrategy:
         explored = self._explored_tabs.get(url, set())
         return [t for t in all_tabs if t not in explored]
 
-
-class DeepStrategy(ExplorationStrategy):
-    """Depth-first: explore page deeply, then return to explore siblings."""
-
-    def __init__(self, rule_engine=None):
-        super().__init__(rule_engine=rule_engine)
-        self._page_instructions: dict[str, list[str]] = defaultdict(list)
-
     def _inject_rules(self, instruction: str, page_type: str, url: str = "") -> str:
         """Prepend historical rule context to instruction if available."""
         if not self._rule_engine:
@@ -56,6 +49,13 @@ class DeepStrategy(ExplorationStrategy):
         if ctx and len(ctx) < 150:
             return f"{ctx}\n\n推荐操作：{instruction}"
         return instruction
+
+
+class DeepStrategy(ExplorationStrategy):
+    """Depth-first: explore page deeply, then return to explore siblings."""
+
+    def __init__(self, rule_engine=None):
+        super().__init__(rule_engine=rule_engine)
 
     def decide(self, page_info, visited_urls, visited_texts, step, url="", requirements=None):
         page_type = page_info.get("page_type", "unknown")
@@ -179,30 +179,65 @@ class DeepStrategy(ExplorationStrategy):
 
 
 class BroadStrategy(ExplorationStrategy):
-    """Breadth-first: visit every navigation entry once."""
+    """Breadth-first: visit every navigation entry, click all interactive elements."""
 
     def __init__(self, rule_engine=None):
         super().__init__(rule_engine=rule_engine)
+        self._page_instructions: dict[str, list[str]] = defaultdict(list)
 
     def decide(self, page_info, visited_urls, visited_texts, step, url="", requirements=None):
         page_type = page_info.get("page_type", "unknown")
-        visited_list = ", ".join(list(visited_texts)[-5:]) if visited_texts else "none"
+        summary = str(page_info.get("page_summary", ""))
+        steps_on_page = self._track_page(url)
+        page_key = f"{url}|{page_type}"
+
+        if steps_on_page >= self._max_steps_per_page:
+            return "点击浏览器后退按钮，返回上一个页面。"
 
         if "login" in page_type:
             return "在用户名输入框填入'admin'，密码输入框填入'admin'，然后点击登录按钮。"
 
-        instruction = (
-            f"在左侧菜单或顶部导航中，点击以下菜单项之外的一个未访问过的菜单：[{visited_list}]。"
-            "如果没有未访问的菜单，点击内容区域中的按钮。"
-        )
+        key_elements = page_info.get("key_elements", [])
 
-        # Inject historical rules if available
-        if self._rule_engine:
-            ctx = self._rule_engine.build_context_for_strategy(page_type, url)
-            if ctx:
-                instruction = f"{ctx}\n\n推荐操作：{instruction}"
+        # Collect ALL interactive elements
+        all_buttons = []
+        for e in key_elements:
+            text = e.get("text", "")
+            etype = e.get("type", "")
+            if not text:
+                continue
+            if etype in ("button", "link", "tab", "action", "menu item", "navigation_item", "dropdown"):
+                all_buttons.append(text)
+            elif any(kw in text for kw in ["编辑", "启用", "停用", "作废", "删除", "新增",
+                                             "创建", "发放", "查看", "详情", "操作", "导出",
+                                             "搜索", "查询", "重置", "筛选", "下载"]):
+                all_buttons.append(text)
 
-        return instruction
+        # De-duplicate
+        seen = set()
+        unique_buttons = []
+        for b in all_buttons:
+            if b not in seen:
+                seen.add(b)
+                unique_buttons.append(b)
+
+        # Build action list
+        nav_keywords = ["返回", "取消", "关闭", "首页"]
+        actions = []
+        for btn in unique_buttons:
+            if not any(kw in btn for kw in nav_keywords):
+                actions.append(f"点击「{btn}」按钮。")
+
+        # Fallback: scroll
+        actions.append("向下滚动页面，查看更多内容。")
+
+        used = self._page_instructions.get(page_key, [])
+        for action in actions:
+            if action not in used:
+                self._page_instructions[page_key].append(action)
+                return self._inject_rules(action, page_type, url)
+
+        return "点击浏览器后退按钮，返回上一个页面。"
 
 
 class BoundaryStrategy(ExplorationStrategy):
