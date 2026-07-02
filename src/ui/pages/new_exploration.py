@@ -292,7 +292,7 @@ def _start_full_auto_exploration(platform: str, target: str, extra_config: dict)
     phase1_result = _run_exploration_phase(
         target, "broad", phase1_steps,
         f"阶段 1: 结构发现 ({phase1_steps} 步)",
-        username=username, password=password,
+        username=username, password=password, headless=not show_browser,
     )
     results["phase1"] = phase1_result
     overall_progress.progress(phase1_steps / total_steps)
@@ -302,7 +302,7 @@ def _start_full_auto_exploration(platform: str, target: str, extra_config: dict)
     phase2_result = _run_exploration_phase(
         target, "deep", phase2_steps,
         f"阶段 2: 功能覆盖 ({phase2_steps} 步)",
-        username=username, password=password,
+        username=username, password=password, headless=not show_browser,
     )
     results["phase2"] = phase2_result
     overall_progress.progress((phase1_steps + phase2_steps) / total_steps)
@@ -312,7 +312,7 @@ def _start_full_auto_exploration(platform: str, target: str, extra_config: dict)
     phase3_result = _run_exploration_phase(
         target, "boundary", phase3_steps,
         f"阶段 3: 边界测试 ({phase3_steps} 步)",
-        username=username, password=password,
+        username=username, password=password, headless=not show_browser,
     )
     results["phase3"] = phase3_result
     overall_progress.progress(1.0)
@@ -323,7 +323,7 @@ def _start_full_auto_exploration(platform: str, target: str, extra_config: dict)
 
 
 def _run_exploration_phase(target: str, strategy: str, max_steps: int, phase_name: str,
-                           username: str = "", password: str = "") -> dict:
+                           username: str = "", password: str = "", headless: bool = True) -> dict:
     """Run a single exploration phase."""
     from src.core.explorer.explorer_agent import ExplorerAgent, StopConditions
     from src.adapters.midscene_web_adapter import MidsceneWebAdapter
@@ -333,7 +333,7 @@ def _run_exploration_phase(target: str, strategy: str, max_steps: int, phase_nam
     agent._stop = StopConditions(max_steps=max_steps)
 
     adapter = MidsceneWebAdapter()
-    agent.connect(adapter, target, username=username, password=password)
+    agent.connect(adapter, target, headless=headless, username=username, password=password)
 
     results = agent.explore(target, strategy=strategy)
 
