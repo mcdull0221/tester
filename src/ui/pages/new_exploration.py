@@ -141,12 +141,21 @@ def _show_full_auto_config():
         show_browser = st.checkbox("可视化模式", value=False,
                                    help="实时显示探索过程（较慢）")
 
+    st.markdown("**登录凭证（可选）**")
+    col_user, col_pass = st.columns(2)
+    with col_user:
+        login_username = st.text_input("用户名", placeholder="留空则不自动登录", key="auto_login_user")
+    with col_pass:
+        login_password = st.text_input("密码", type="password", placeholder="留空则不自动登录", key="auto_login_pass")
+
     st.session_state["exp_config"] = {
         "mode": "full_auto",
         "phase1_steps": phase1_steps,
         "phase2_steps": phase2_steps,
         "phase3_steps": phase3_steps,
         "show_browser": show_browser,
+        "username": login_username,
+        "password": login_password,
     }
 
 
@@ -262,6 +271,8 @@ def _start_full_auto_exploration(platform: str, target: str, extra_config: dict)
     phase2_steps = config.get("phase2_steps", 300)
     phase3_steps = config.get("phase3_steps", 100)
     show_browser = config.get("show_browser", False)
+    username = config.get("username", "")
+    password = config.get("password", "")
 
     st.subheader("🚀 全自动探索进行中...")
 
@@ -280,7 +291,8 @@ def _start_full_auto_exploration(platform: str, target: str, extra_config: dict)
     phase_status.info("📋 **阶段 1/3: 结构发现** — 广度优先探索，发现所有页面")
     phase1_result = _run_exploration_phase(
         target, "broad", phase1_steps,
-        f"阶段 1: 结构发现 ({phase1_steps} 步)"
+        f"阶段 1: 结构发现 ({phase1_steps} 步)",
+        username=username, password=password,
     )
     results["phase1"] = phase1_result
     overall_progress.progress(phase1_steps / total_steps)
@@ -289,7 +301,8 @@ def _start_full_auto_exploration(platform: str, target: str, extra_config: dict)
     phase_status.info("🔍 **阶段 2/3: 功能覆盖** — 深度优先，覆盖所有功能")
     phase2_result = _run_exploration_phase(
         target, "deep", phase2_steps,
-        f"阶段 2: 功能覆盖 ({phase2_steps} 步)"
+        f"阶段 2: 功能覆盖 ({phase2_steps} 步)",
+        username=username, password=password,
     )
     results["phase2"] = phase2_result
     overall_progress.progress((phase1_steps + phase2_steps) / total_steps)
@@ -298,7 +311,8 @@ def _start_full_auto_exploration(platform: str, target: str, extra_config: dict)
     phase_status.info("🚧 **阶段 3/3: 边界测试** — 测试异常输入和边界条件")
     phase3_result = _run_exploration_phase(
         target, "boundary", phase3_steps,
-        f"阶段 3: 边界测试 ({phase3_steps} 步)"
+        f"阶段 3: 边界测试 ({phase3_steps} 步)",
+        username=username, password=password,
     )
     results["phase3"] = phase3_result
     overall_progress.progress(1.0)
@@ -308,17 +322,18 @@ def _start_full_auto_exploration(platform: str, target: str, extra_config: dict)
     _generate_report(results, target)
 
 
-def _run_exploration_phase(target: str, strategy: str, max_steps: int, phase_name: str) -> dict:
+def _run_exploration_phase(target: str, strategy: str, max_steps: int, phase_name: str,
+                           username: str = "", password: str = "") -> dict:
     """Run a single exploration phase."""
     from src.core.explorer.explorer_agent import ExplorerAgent, StopConditions
-    from src.adapters.web_adapter import WebAdapter
+    from src.adapters.midscene_web_adapter import MidsceneWebAdapter
     from src.storage.knowledge_graph_store import KnowledgeGraphStore
 
     agent = ExplorerAgent()
     agent._stop = StopConditions(max_steps=max_steps)
 
-    adapter = WebAdapter()
-    agent.connect(adapter, target)
+    adapter = MidsceneWebAdapter()
+    agent.connect(adapter, target, username=username, password=password)
 
     results = agent.explore(target, strategy=strategy)
 
