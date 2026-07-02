@@ -85,31 +85,37 @@ class MidsceneWebAdapter(BaseAdapter):
             except Exception:
                 pass
 
-        # Fill credentials using AI (works for any login form layout)
+        # Fill credentials using AI
         try:
             self._bridge.act(f"在用户名输入框中输入'{username}'")
             _time.sleep(1)
             self._bridge.act(f"在密码输入框中输入'{password}'")
             _time.sleep(1)
-        except Exception:
-            pass
+        except Exception as e:
+            print(f"[MidsceneWebAdapter] Fill credentials error: {e}")
 
-        # Auto-detect slider: only try drag if slider element exists
-        try:
-            # Check if there's a slider by looking for captcha-related elements
-            has_slider = self._bridge.query("Is there a slider captcha on this page? Answer yes or no.")
-            if isinstance(has_slider, str) and "yes" in has_slider.lower():
+        # Slider: only for TianXuan (has slider captcha)
+        target_host = self._target_url.split("//")[-1].split("/")[0].split("#")[0]
+        is_tianxuan = "star-tian-xuan" in target_host
+        if is_tianxuan:
+            try:
                 self._bridge.slider_drag()
                 _time.sleep(1)
-        except Exception:
-            pass
+            except Exception as e:
+                print(f"[MidsceneWebAdapter] Slider drag error: {e}")
 
         # Click login button
         try:
-            self._bridge.act("点击登录按钮")
+            self._bridge.act("点击页面上的登录按钮")
             _time.sleep(3)
-        except Exception:
-            pass
+        except Exception as e:
+            print(f"[MidsceneWebAdapter] Click login error: {e}")
+            # Fallback: try tapping the button directly
+            try:
+                self._bridge.tap("登录")
+                _time.sleep(3)
+            except Exception:
+                pass
 
         # Navigate to target if still not there
         info = self._bridge.get_page_info()
