@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import streamlit as st
 import json
+import time
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent.parent
@@ -12,11 +13,16 @@ def show():
     st.title("📊 测试报告")
     st.caption("探索性测试结果报告")
 
+    # Always show Midscene reports section (independent of exploration records)
+    _render_midscene_reports()
+
+    st.divider()
+
     # Load all completed explorations
     explorations = _load_explorations()
 
     if not explorations:
-        st.info("暂无测试报告。请先运行探索测试。")
+        st.info("暂无探索记录报告。请先运行探索测试。")
         st.write("你可以：")
         st.write("1. 前往「新建探索」页面运行测试")
         st.write("2. 选择「🚀 全自动探索」模式")
@@ -24,7 +30,7 @@ def show():
         return
 
     # ── Select exploration ──
-    st.markdown("### 选择探索记录")
+    st.markdown("### 探索记录报告")
 
     # Build options for selectbox
     options = []
@@ -134,8 +140,8 @@ def _render_report(report: dict):
     st.divider()
 
     # ── Tabs ──
-    tab_summary, tab_bugs, tab_cases, tab_pages, tab_steps = st.tabs([
-        "📊 总览", "🐛 缺陷清单", "📋 测试用例", "🗺️ 页面列表", "📝 执行步骤"
+    tab_summary, tab_bugs, tab_cases, tab_pages, tab_steps, tab_midscene = st.tabs([
+        "📊 总览", "🐛 缺陷清单", "📋 测试用例", "🗺️ 页面列表", "📝 执行步骤", "📈 Midscene 报告"
     ])
 
     with tab_summary:
@@ -152,6 +158,9 @@ def _render_report(report: dict):
 
     with tab_steps:
         _render_steps(exp)
+
+    with tab_midscene:
+        _render_midscene_reports()
 
 
 def _render_summary(report: dict):
@@ -265,7 +274,7 @@ def _render_steps(exp: dict):
 
     # Try to load steps from screenshots directory
     screenshots_dir = Path(PROJECT_ROOT) / "data" / "screenshots"
-    
+
     if not screenshots_dir.exists():
         st.info("暂无执行步骤截图。请先运行探索测试。")
         st.write(f"**总步数**: {exp.get('step_count', 0)}")
@@ -275,7 +284,7 @@ def _render_steps(exp: dict):
 
     # List screenshot files
     screenshots = sorted(screenshots_dir.glob("step_*.png"))
-    
+
     if not screenshots:
         st.info("暂无执行步骤截图")
         return
@@ -292,3 +301,71 @@ def _render_steps(exp: dict):
                 step_num = int(screenshot.stem.split("_")[1])
                 with col:
                     st.image(str(screenshot), caption=f"步骤 {step_num}", use_container_width=True)
+
+
+def _render_midscene_reports():
+    """Render Midscene HTML reports tab."""
+    st.subheader("📈 Midscene 测试报告")
+
+    report_dir = Path(PROJECT_ROOT) / "midscene_run" / "report"
+    if not report_dir.exists():
+        st.info("暂无 Midscene 报告。Midscene 在每次探索时自动生成 HTML 报告。")
+        return
+
+    html_files = sorted(report_dir.glob("midscene_*.html"), key=lambda f: f.stat().st_mtime, reverse=True)
+
+    if not html_files:
+        st.info("暂无 Midscene 报告文件。")
+        return
+
+    st.write(f"共 **{len(html_files)}** 份 Midscene 报告（按时间倒序）")
+
+    # Show latest report prominently
+    latest = html_files[0]
+    latest_size = latest.stat().st_size
+    latest_time = time.strftime("%Y-%m-%d %H:%M", time.localtime(latest.stat().st_mtime))
+
+    st.markdown(f"### 最新报告")
+    col1, col2, col3 = st.columns([3, 1, 1])
+    with col1:
+        st.write(f"**{latest.name}**")
+        st.caption(f"大小: {latest_size / 1024 / 1024:.1f} MB | 时间: {latest_time}")
+    with col2:
+        st.download_button(
+            label="📥 下载",
+            data=latest.read_bytes(),
+            file_name=latest.name,
+            mime="text/html",
+            key="download_latest_report",
+        )
+    with col3:
+        # Try to show report in iframe
+        if st.button("👁️ 预览", key="preview_latest_report"):
+            st.components.v1.html(
+                latest.read_text(encoding="utf-8", errors="replace"),
+                height=800,
+                scrolling=True,
+            )
+
+    st.divider()
+
+    # Show older reports in expandable list
+    if len(html_files) > 1:
+        st.markdown(f"### 历史报告 ({len(html_files) - 1} 份)")
+        for f in html_files[1:20]:  # Show up to 20
+            size_mb = f.stat().st_size / 1024 / 1024
+            file_time = time.strftime("%Y-%m-%d %H:%M", time.localtime(f.stat().st_mtime))
+            with st.expander(f"📄 {f.name} ({size_mb:.1f} MB, {file_time})"):
+                col1, col2 = st.columns([3, 1])
+                with col1:
+                    st.write(f"**文件**: `{f}`")
+                    st.write(f"**大小**: {size_mb:.1f} MB")
+                    st.write(f"**时间**: {file_time}")
+                with col2:
+                    st.download_button(
+                        label="📥 下载",
+                        data=f.read_bytes(),
+                        file_name=f.name,
+                        mime="text/html",
+                        key=f"download_{f.stem}",
+                    )
