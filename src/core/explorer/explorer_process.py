@@ -28,7 +28,7 @@ def explorer_target(db_path: str, target: str, platform: str,
         status.mark_running(exp_id)
 
         agent.connect(adapter, target)
-        results = agent.explore(target, strategy=strategy)
+        results = agent.explore(target, strategy=strategy, platform=platform)
 
         status.update(
             exp_id,

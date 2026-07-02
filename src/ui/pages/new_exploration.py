@@ -235,7 +235,7 @@ def _start_single_exploration(platform: str, target: str, extra_config: dict):
     show_browser = config.get("show_browser", False)
 
     if show_browser and platform == "Web":
-        _run_visual_exploration(target, strategy, max_steps, headless=False)
+        _run_visual_exploration(target, strategy, max_steps, headless=False, platform=platform)
     else:
         _run_background_exploration(platform, target, extra_config, strategy, max_steps)
 
@@ -423,7 +423,7 @@ def _run_background_exploration(platform: str, target: str, extra_config: dict,
 # Visual Exploration
 # ══════════════════════════════════════════════════════════════
 
-def _run_visual_exploration(target: str, strategy: str, max_steps: int, headless: bool = True):
+def _run_visual_exploration(target: str, strategy: str, max_steps: int, headless: bool = True, platform: str = "web"):
     st.subheader("🔍 探索进行中...")
 
     progress_bar = st.progress(0)
@@ -462,7 +462,7 @@ def _run_visual_exploration(target: str, strategy: str, max_steps: int, headless
                 except Exception:
                     pass
 
-        results = agent.explore(target, strategy=strategy, on_step=_on_step)
+        results = agent.explore(target, strategy=strategy, platform=platform, on_step=_on_step)
 
         progress_bar.progress(1.0)
         total = results.get("steps_taken", 0)
