@@ -304,7 +304,7 @@ def _render_steps(exp: dict):
 
 
 def _render_midscene_reports():
-    """Render Midscene HTML reports tab."""
+    """Render Midscene HTML reports — list with preview button that opens in default browser."""
     st.subheader("📈 Midscene 测试报告")
 
     report_dir = Path(PROJECT_ROOT) / "midscene_run" / "report"
@@ -320,52 +320,15 @@ def _render_midscene_reports():
 
     st.write(f"共 **{len(html_files)}** 份 Midscene 报告（按时间倒序）")
 
-    # Show latest report prominently
-    latest = html_files[0]
-    latest_size = latest.stat().st_size
-    latest_time = time.strftime("%Y-%m-%d %H:%M", time.localtime(latest.stat().st_mtime))
+    for i, f in enumerate(html_files[:30]):  # Show up to 30
+        size_mb = f.stat().st_size / 1024 / 1024
+        file_time = time.strftime("%Y-%m-%d %H:%M", time.localtime(f.stat().st_mtime))
+        file_path = str(f.resolve())
 
-    st.markdown(f"### 最新报告")
-    col1, col2, col3 = st.columns([3, 1, 1])
-    with col1:
-        st.write(f"**{latest.name}**")
-        st.caption(f"大小: {latest_size / 1024 / 1024:.1f} MB | 时间: {latest_time}")
-    with col2:
-        st.download_button(
-            label="📥 下载",
-            data=latest.read_bytes(),
-            file_name=latest.name,
-            mime="text/html",
-            key="download_latest_report",
-        )
-    with col3:
-        # Try to show report in iframe
-        if st.button("👁️ 预览", key="preview_latest_report"):
-            st.components.v1.html(
-                latest.read_text(encoding="utf-8", errors="replace"),
-                height=800,
-                scrolling=True,
-            )
-
-    st.divider()
-
-    # Show older reports in expandable list
-    if len(html_files) > 1:
-        st.markdown(f"### 历史报告 ({len(html_files) - 1} 份)")
-        for f in html_files[1:20]:  # Show up to 20
-            size_mb = f.stat().st_size / 1024 / 1024
-            file_time = time.strftime("%Y-%m-%d %H:%M", time.localtime(f.stat().st_mtime))
-            with st.expander(f"📄 {f.name} ({size_mb:.1f} MB, {file_time})"):
-                col1, col2 = st.columns([3, 1])
-                with col1:
-                    st.write(f"**文件**: `{f}`")
-                    st.write(f"**大小**: {size_mb:.1f} MB")
-                    st.write(f"**时间**: {file_time}")
-                with col2:
-                    st.download_button(
-                        label="📥 下载",
-                        data=f.read_bytes(),
-                        file_name=f.name,
-                        mime="text/html",
-                        key=f"download_{f.stem}",
-                    )
+        col1, col2 = st.columns([5, 1])
+        with col1:
+            st.write(f"**{f.name}** — {size_mb:.1f} MB — {file_time}")
+        with col2:
+            if st.button("👁️ 预览", key=f"preview_{i}"):
+                import webbrowser
+                webbrowser.open(f"file:///{file_path}")
