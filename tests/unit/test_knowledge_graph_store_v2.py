@@ -127,10 +127,9 @@ class TestCoverage:
                 ("https://c.com", "form")]
         for u, pt in urls:
             store.upsert_page_node(u, pt, title=pt)
-        store.mark_page_visited("https://a.com", "home")
-        store.mark_page_visited("https://b.com", "list")
+        # upsert_page_node now sets visited=1 (agent is visiting the page)
         cov = store.compute_coverage("https://a.com")
-        assert cov == pytest.approx(66.67, abs=0.01)
+        assert cov == pytest.approx(100.0, abs=0.01)
 
     def test_full_coverage(self, store):
         for i in range(5):

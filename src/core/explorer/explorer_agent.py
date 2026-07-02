@@ -44,6 +44,7 @@ class ExplorerAgent:
         self._recent_instructions: list[str] = []
         self._max_recent_instructions: int = 3
         self._last_instruction_url: str = ""
+        self._last_page_url: str = ""
 
     def connect(self, adapter: BaseAdapter, target: str, **kwargs) -> bool:
         """Connect adapter to target."""
@@ -195,6 +196,11 @@ class ExplorerAgent:
 
             visited_urls.add(url)
             self._record_page(url, page_type, page_summary, is_new, key_elements)
+
+            # Step 3b: Record navigation edge if URL changed
+            if self._last_page_url and self._last_page_url != url:
+                self._record_edge(self._last_page_url, url, step_data.get("action", "navigate"))
+            self._last_page_url = url
 
             # Step 4: Saturation check
             if not is_new:
@@ -466,6 +472,15 @@ class ExplorerAgent:
             })
         except Exception as e:
             print(f"[ExplorerAgent] Record step failed: {e}")
+
+    def _record_edge(self, from_url: str, to_url: str, trigger: str = ""):
+        """Record navigation edge between two pages."""
+        if not self._store or not from_url or not to_url:
+            return
+        try:
+            self._store.add_navigation_edge(from_url, to_url, trigger)
+        except Exception:
+            pass
 
     def _save_cases_to_db(self, cases: list[dict], target: str):
         """Save generated cases to database (legacy, kept for compatibility)."""

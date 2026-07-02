@@ -516,7 +516,7 @@ class KnowledgeGraphStore:
             self._conn.execute(
                 """UPDATE page_tree_nodes
                    SET title = ?, elements_json = ?, depth = ?,
-                       test_case_ids = ?, updated_at = ?
+                       visited = 1, test_case_ids = ?, updated_at = ?
                    WHERE url = ? AND page_type = ?""",
                 (title, elements_json, depth, test_case_ids, now, url, page_type),
             )
@@ -525,7 +525,7 @@ class KnowledgeGraphStore:
                 """INSERT INTO page_tree_nodes
                    (url, page_type, title, elements_json, depth, test_case_ids,
                     visited, explored_at, updated_at)
-                   VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)""",
+                   VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)""",
                 (url, page_type, title, elements_json, depth, test_case_ids,
                  now, now),
             )
