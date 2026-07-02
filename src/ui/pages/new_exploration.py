@@ -104,10 +104,19 @@ def _show_single_exploration_config():
         horizontal=True,
     )
 
+    st.markdown("**登录凭证（可选）**")
+    col_user, col_pass = st.columns(2)
+    with col_user:
+        login_username = st.text_input("用户名", placeholder="留空则不自动登录", key="login_user")
+    with col_pass:
+        login_password = st.text_input("密码", type="password", placeholder="留空则不自动登录", key="login_pass")
+
     st.session_state["exp_config"] = {
         "strategy": strategy,
         "max_steps": max_steps,
         "show_browser": visual_mode == "👁️ 可视化模式",
+        "username": login_username,
+        "password": login_password,
     }
 
 
@@ -233,9 +242,12 @@ def _start_single_exploration(platform: str, target: str, extra_config: dict):
     strategy = config.get("strategy", "broad")
     max_steps = config.get("max_steps", 100)
     show_browser = config.get("show_browser", False)
+    username = config.get("username", "")
+    password = config.get("password", "")
 
     if show_browser and platform == "Web":
-        _run_visual_exploration(target, strategy, max_steps, headless=False, platform=platform)
+        _run_visual_exploration(target, strategy, max_steps, headless=False,
+                                platform=platform, username=username, password=password)
     else:
         _run_background_exploration(platform, target, extra_config, strategy, max_steps)
 
@@ -423,7 +435,8 @@ def _run_background_exploration(platform: str, target: str, extra_config: dict,
 # Visual Exploration
 # ══════════════════════════════════════════════════════════════
 
-def _run_visual_exploration(target: str, strategy: str, max_steps: int, headless: bool = True, platform: str = "web"):
+def _run_visual_exploration(target: str, strategy: str, max_steps: int, headless: bool = True,
+                            platform: str = "web", username: str = "", password: str = ""):
     st.subheader("🔍 探索进行中...")
 
     progress_bar = st.progress(0)
@@ -440,7 +453,7 @@ def _run_visual_exploration(target: str, strategy: str, max_steps: int, headless
         agent._stop = StopConditions(max_steps=max_steps)
 
         adapter = MidsceneWebAdapter()
-        agent.connect(adapter, target, headless=headless)
+        agent.connect(adapter, target, headless=headless, username=username, password=password)
         status_text.success("✅ 浏览器已连接")
 
         def _on_step(step_data, results):
