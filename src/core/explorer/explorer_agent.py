@@ -86,6 +86,7 @@ class ExplorerAgent:
 
         self._current_url = target
         self._explore_start_time = time.time()
+        self._platform = platform
 
         # Initialize strategy with rule engine for experience injection
         from src.core.explorer.strategies import DeepStrategy, BroadStrategy, BoundaryStrategy
@@ -94,7 +95,7 @@ class ExplorerAgent:
             from src.storage.experience_store import ExperienceStore
             from src.core.explorer.rule_engine import RuleEngine
             exp_store = ExperienceStore()
-            rule_engine = RuleEngine(exp_store, self._store)
+            rule_engine = RuleEngine(exp_store, self._store, platform=platform)
         except Exception:
             pass
 
@@ -402,7 +403,7 @@ class ExplorerAgent:
             from src.core.explorer.experience_extractor import ExperienceExtractor
 
             exp_store = ExperienceStore()
-            rule_engine = RuleEngine(exp_store, self._store)
+            rule_engine = RuleEngine(exp_store, self._store, platform=self._platform)
             extractor = ExperienceExtractor(rule_engine, exp_store, self._store)
             result = extractor.analyze_path(path_id)
             if result:

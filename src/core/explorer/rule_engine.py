@@ -92,9 +92,10 @@ class RuleEngine:
     """Extract reusable rules from exploration trajectories and inject into strategy."""
 
     def __init__(self, experience_store: ExperienceStore,
-                 knowledge_store: KnowledgeGraphStore):
+                 knowledge_store: KnowledgeGraphStore, platform: str = "web"):
         self._exp = experience_store
         self._kg = knowledge_store
+        self._platform = platform
 
     def extract_rules_from_path(self, path_id: str) -> list[dict]:
         """Analyze a completed exploration path and extract reusable rules."""
@@ -142,6 +143,7 @@ class RuleEngine:
                 action_sequence=json.dumps(seq, ensure_ascii=False),
                 source_paths=path_id,
                 keywords=keywords,
+                platform=self._platform,
             )
             rules.append({
                 "id": rule_id,
@@ -156,14 +158,14 @@ class RuleEngine:
     def retrieve_rules(self, page_type: str, url: str = "") -> list[dict]:
         """Retrieve rules: page_type match + BM25 text + semantic similarity."""
         # 1. Exact page_type match
-        by_type = self._exp.get_rules_for_page(page_type, limit=3)
+        by_type = self._exp.get_rules_for_page(page_type, platform=self._platform, limit=3)
 
         # 2. BM25 text search
         query = f"{page_type} {url}"
-        by_text = self._exp.search_rules(query, limit=3)
+        by_text = self._exp.search_rules(query, limit=3, platform=self._platform)
 
         # 3. Semantic similarity search
-        by_semantic = self._exp.search_rules_semantic(query, limit=3)
+        by_semantic = self._exp.search_rules_semantic(query, limit=3, platform=self._platform)
 
         # 4. Merge all results (deduplicate by id)
         seen_ids = set()

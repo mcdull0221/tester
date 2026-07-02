@@ -20,6 +20,7 @@ class ExperienceStore:
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 rule_type TEXT NOT NULL,
                 page_pattern TEXT NOT NULL,
+                platform TEXT DEFAULT 'web',
                 description TEXT NOT NULL,
                 action_sequence TEXT NOT NULL DEFAULT '[]',
                 source_paths TEXT DEFAULT '',
@@ -29,7 +30,7 @@ class ExperienceStore:
                 embedding BLOB,
                 created_at TEXT,
                 updated_at TEXT,
-                UNIQUE(rule_type, page_pattern)
+                UNIQUE(rule_type, page_pattern, platform)
             );
             CREATE TABLE IF NOT EXISTS defect_patterns (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -72,6 +73,7 @@ class ExperienceStore:
         for col, typedef in [
             ("keywords", "TEXT DEFAULT ''"),
             ("embedding", "BLOB"),
+            ("platform", "TEXT DEFAULT 'web'"),
         ]:
             try:
                 self._conn.execute(f"SELECT {col} FROM exploration_rules LIMIT 1")
@@ -83,34 +85,36 @@ class ExperienceStore:
 
     def save_rule(self, rule_type: str, page_pattern: str, description: str,
                   action_sequence: str = "[]", source_paths: str = "",
-                  keywords: str = "") -> int:
+                  keywords: str = "", platform: str = "web") -> int:
         now = datetime.now().isoformat()
         cur = self._conn.execute(
             """INSERT OR REPLACE INTO exploration_rules
-               (rule_type, page_pattern, description, action_sequence,
+               (rule_type, page_pattern, platform, description, action_sequence,
                 source_paths, keywords, hit_count, success_rate, created_at, updated_at)
-               VALUES (?, ?, ?, ?, ?, ?, 0, 0.0, ?, ?)""",
-            (rule_type, page_pattern, description, action_sequence,
+               VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0.0, ?, ?)""",
+            (rule_type, page_pattern, platform, description, action_sequence,
              source_paths, keywords, now, now),
         )
         self._conn.commit()
         return cur.lastrowid
 
-    def get_rules_for_page(self, page_type: str, limit: int = 5) -> list[dict]:
+    def get_rules_for_page(self, page_type: str, platform: str = "web",
+                           limit: int = 5) -> list[dict]:
         rows = self._conn.execute(
             """SELECT * FROM exploration_rules
-               WHERE page_pattern = ? OR page_pattern LIKE ?
+               WHERE (page_pattern = ? OR page_pattern LIKE ?) AND platform = ?
                ORDER BY hit_count DESC, success_rate DESC
                LIMIT ?""",
-            (page_type, f"%{page_type}%", limit),
+            (page_type, f"%{page_type}%", platform, limit),
         ).fetchall()
         return [dict(r) for r in rows]
 
-    def search_rules(self, query: str, limit: int = 5) -> list[dict]:
+    def search_rules(self, query: str, limit: int = 5, platform: str = "web") -> list[dict]:
         """BM25-style text search on rule descriptions and keywords.
 
         Matches query tokens against description, keywords, and page_pattern.
         OR logic: any token match counts; more matches = higher rank.
+        Filters by platform.
         """
         if not query.strip():
             return []
@@ -143,29 +147,30 @@ class ExperienceStore:
             params.extend([f"%{token}%", f"%{token}%", f"%{token}%"])
 
         score_expr = " + ".join(score_parts)
-        params.extend([limit])
+        params.extend([platform, limit])
 
         rows = self._conn.execute(
             f"""SELECT *, ({score_expr}) as relevance
                 FROM exploration_rules
-                WHERE {where_clause}
+                WHERE ({where_clause}) AND platform = ?
                 ORDER BY relevance DESC, success_rate DESC, hit_count DESC
                 LIMIT ?""",
             params,
         ).fetchall()
         return [dict(r) for r in rows]
 
-    def search_rules_semantic(self, query: str, limit: int = 5) -> list[dict]:
+    def search_rules_semantic(self, query: str, limit: int = 5, platform: str = "web") -> list[dict]:
         """Semantic search using character n-gram similarity.
 
-        Fetches all rules, computes similarity with query, returns top matches.
+        Fetches all rules for the given platform, computes similarity with query, returns top matches.
         Falls back to BM25 if no results from similarity.
         """
         from src.core.explorer.rule_engine import semantic_similarity
 
-        # Get all rules (or use BM25 as pre-filter for large datasets)
+        # Get rules for this platform only
         all_rules = self._conn.execute(
-            "SELECT * FROM exploration_rules ORDER BY hit_count DESC LIMIT 100"
+            "SELECT * FROM exploration_rules WHERE platform = ? ORDER BY hit_count DESC LIMIT 100",
+            (platform,),
         ).fetchall()
         all_rules = [dict(r) for r in all_rules]
 
