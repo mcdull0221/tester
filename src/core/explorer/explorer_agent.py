@@ -11,6 +11,7 @@ from src.core.explorer.state_manager import StateManager
 from src.core.explorer.error_recovery import ErrorRecovery
 from src.core.explorer.action_feedback import ActionFeedback
 from src.core.explorer.system_map import SystemMap
+from src.core.explorer.feature_flow_tracker import FeatureFlowTracker
 
 
 @dataclass
@@ -54,6 +55,7 @@ class ExplorerAgent:
         self._state_manager = StateManager()
         self._error_recovery = ErrorRecovery()
         self._system_map = SystemMap()
+        self._flow_tracker = FeatureFlowTracker()
 
     def connect(self, adapter: BaseAdapter, target: str, **kwargs) -> bool:
         """Connect adapter to target."""
@@ -304,6 +306,34 @@ class ExplorerAgent:
                 # Record in StateManager
                 if success and feedback.result_url:
                     self._state_manager.record_visit(feedback.result_url)
+                
+                # Flow tracking
+                if success:
+                    # 检查是否结束当前 Flow
+                    end_keywords = ["提交", "保存", "关闭", "取消", "返回"]
+                    if self._flow_tracker.get_current_flow() and any(kw in instruction for kw in end_keywords):
+                        self._flow_tracker.end_flow(
+                            self._flow_tracker.get_current_flow().flow_id,
+                            success=True
+                        )
+                    # 检查是否开始新 Flow（点击按钮后 URL 变化）
+                    elif feedback.result_url and feedback.result_url != pre_action_url:
+                        # 检查是否有触发关键词
+                        start_keywords = ["创建", "编辑", "删除", "新增", "添加", "查看", "详情"]
+                        if any(kw in instruction for kw in start_keywords):
+                            module = self._system_map.classify_url(pre_action_url).name
+                            self._flow_tracker.start_flow(instruction, pre_action_url, module)
+                    # 记录 Flow 步骤
+                    if self._flow_tracker.get_current_flow():
+                        from src.core.explorer.feature_flow_tracker import ActionRecord
+                        record = ActionRecord(
+                            action_id=feedback.action_id,
+                            instruction=instruction,
+                            success=success,
+                            page_url=pre_action_url,
+                            result_url=feedback.result_url
+                        )
+                        self._flow_tracker.get_current_flow().steps.append(record)
 
                 if success:
                     self._consecutive_no_new = 0
