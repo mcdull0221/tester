@@ -7,6 +7,9 @@ from dataclasses import dataclass, field
 from src.adapters.base_adapter import BaseAdapter
 from src.core.explorer.test_designer import TestDesigner
 from src.core.explorer.test_case_designer import TestCaseDesigner
+from src.core.explorer.state_manager import StateManager
+from src.core.explorer.error_recovery import ErrorRecovery
+from src.core.explorer.action_feedback import ActionFeedback
 
 
 @dataclass
@@ -45,6 +48,10 @@ class ExplorerAgent:
         self._max_recent_instructions: int = 3
         self._last_instruction_url: str = ""
         self._last_page_url: str = ""
+        
+        # Brain components
+        self._state_manager = StateManager()
+        self._error_recovery = ErrorRecovery()
 
     def connect(self, adapter: BaseAdapter, target: str, **kwargs) -> bool:
         """Connect adapter to target."""
@@ -195,6 +202,7 @@ class ExplorerAgent:
             }
 
             visited_urls.add(url)
+            self._state_manager.record_visit(url)
             self._record_page(url, page_type, page_summary, is_new, key_elements)
 
             # Step 3b: Record navigation edge if URL changed
@@ -277,6 +285,22 @@ class ExplorerAgent:
                 step_data["success"] = success
                 self._action_history.append({"instruction": instruction, "success": success})
                 self._record_step(step_data, {"instruction": instruction, "type": "aiAct"})
+                
+                # Construct ActionFeedback
+                import time as _time
+                feedback = ActionFeedback(
+                    action_id=f"act_{self._step_count}",
+                    instruction=instruction,
+                    success=success,
+                    error_type=result.get("error_type") if not success else None,
+                    page_url=pre_action_url,
+                    result_url=self._adapter.get_page_info().get("url", self._current_url) if success else None,
+                    duration_ms=int((_time.time() - step_data["timestamp"]) * 1000),
+                    timestamp=step_data["timestamp"]
+                )
+                # Record in StateManager
+                if success and feedback.result_url:
+                    self._state_manager.record_visit(feedback.result_url)
 
                 if success:
                     self._consecutive_no_new = 0
