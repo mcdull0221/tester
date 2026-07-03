@@ -10,6 +10,7 @@ from src.core.explorer.test_case_designer import TestCaseDesigner
 from src.core.explorer.state_manager import StateManager
 from src.core.explorer.error_recovery import ErrorRecovery
 from src.core.explorer.action_feedback import ActionFeedback
+from src.core.explorer.system_map import SystemMap
 
 
 @dataclass
@@ -52,6 +53,7 @@ class ExplorerAgent:
         # Brain components
         self._state_manager = StateManager()
         self._error_recovery = ErrorRecovery()
+        self._system_map = SystemMap()
 
     def connect(self, adapter: BaseAdapter, target: str, **kwargs) -> bool:
         """Connect adapter to target."""
@@ -203,6 +205,7 @@ class ExplorerAgent:
 
             visited_urls.add(url)
             self._state_manager.record_visit(url)
+            self._system_map.update_from_page({"url": url, "page_type": page_type})
             self._record_page(url, page_type, page_summary, is_new, key_elements)
 
             # Step 3b: Record navigation edge if URL changed
