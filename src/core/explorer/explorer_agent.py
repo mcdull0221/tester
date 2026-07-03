@@ -12,6 +12,8 @@ from src.core.explorer.error_recovery import ErrorRecovery
 from src.core.explorer.action_feedback import ActionFeedback
 from src.core.explorer.system_map import SystemMap
 from src.core.explorer.feature_flow_tracker import FeatureFlowTracker
+from src.core.explorer.decision_engine import DecisionEngine
+from src.core.explorer.heuristic_rules import DecisionContext
 
 
 @dataclass
@@ -56,6 +58,7 @@ class ExplorerAgent:
         self._error_recovery = ErrorRecovery()
         self._system_map = SystemMap()
         self._flow_tracker = FeatureFlowTracker()
+        self._decision_engine = DecisionEngine()
 
     def connect(self, adapter: BaseAdapter, target: str, **kwargs) -> bool:
         """Connect adapter to target."""
@@ -235,7 +238,26 @@ class ExplorerAgent:
                 results["cases_generated"].extend(cases)
 
             # Step 6: Strategy-driven action (AI planning)
-            instruction = strat.decide(page_info, visited_urls, visited_texts, self._step_count, url, requirements)
+            # Build DecisionContext for DecisionEngine
+            current_flow = self._flow_tracker.get_current_flow()
+            unclicked_buttons = [elem.get("text", "") for elem in key_elements 
+                                if elem.get("type") in ["button", "link"] 
+                                and elem.get("text", "") not in visited_texts]
+            has_back_button = any(elem.get("text", "").find("后退") >= 0 or 
+                                 elem.get("text", "").find("返回") >= 0 
+                                 for elem in key_elements)
+            
+            context = DecisionContext(
+                current_flow_id=current_flow.flow_id if current_flow else None,
+                key_elements=key_elements,
+                unexplored_modules=[m.name for m in self._system_map.get_unexplored_modules()],
+                unclicked_buttons=unclicked_buttons,
+                has_back_button=has_back_button,
+                consecutive_no_new=self._consecutive_no_new
+            )
+            
+            # Use DecisionEngine instead of Strategy
+            instruction = self._decision_engine.decide(context)
             if instruction:
                 # Deduplicate: skip if same instruction repeated on SAME page within last 2 steps
                 if instruction in self._recent_instructions[-2:] and url == self._last_instruction_url:
