@@ -14,6 +14,7 @@ from src.core.explorer.system_map import SystemMap
 from src.core.explorer.feature_flow_tracker import FeatureFlowTracker
 from src.core.explorer.decision_engine import DecisionEngine
 from src.core.explorer.heuristic_rules import DecisionContext
+from src.core.explorer.adaptive_learner import AdaptiveLearner
 
 
 @dataclass
@@ -59,6 +60,7 @@ class ExplorerAgent:
         self._system_map = SystemMap()
         self._flow_tracker = FeatureFlowTracker()
         self._decision_engine = DecisionEngine()
+        self._adaptive_learner = AdaptiveLearner()
 
     def connect(self, adapter: BaseAdapter, target: str, **kwargs) -> bool:
         """Connect adapter to target."""
@@ -356,6 +358,9 @@ class ExplorerAgent:
                             result_url=feedback.result_url
                         )
                         self._flow_tracker.get_current_flow().steps.append(record)
+                
+                # Record in AdaptiveLearner
+                self._adaptive_learner.record_action_result(feedback)
 
                 if success:
                     self._consecutive_no_new = 0
