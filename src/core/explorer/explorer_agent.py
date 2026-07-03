@@ -381,7 +381,7 @@ class ExplorerAgent:
             print(f"[ExplorerAgent] Save case failed: {e}")
 
     def _finalize_path(self, results: dict):
-        """Finalize exploration path with summary stats."""
+        """Finalize exploration path with summary stats and persist defects."""
         if not self._store:
             return
         try:
@@ -396,6 +396,20 @@ class ExplorerAgent:
                 "cases_generated": len(results.get("cases_generated", [])),
                 "coverage_pct": coverage,
             })
+
+            # Persist defects to bugs table
+            gaps = results.get("gaps_found", [])
+            for gap in gaps:
+                try:
+                    self._store.add_bug(
+                        title=gap.get("description", "显示缺陷")[:100],
+                        severity="P2",
+                        page_url=gap.get("page_url", ""),
+                        description=gap.get("description", ""),
+                    )
+                except Exception:
+                    pass
+
         except Exception as e:
             print(f"[ExplorerAgent] Finalize path failed: {e}")
 
