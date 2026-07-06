@@ -15,6 +15,7 @@ from src.core.explorer.feature_flow_tracker import FeatureFlowTracker
 from src.core.explorer.decision_engine import DecisionEngine
 from src.core.explorer.heuristic_rules import DecisionContext
 from src.core.explorer.adaptive_learner import AdaptiveLearner
+from src.core.explorer.vl_cache import vl_cache
 
 
 @dataclass
@@ -199,19 +200,25 @@ class ExplorerAgent:
             except Exception as e:
                 print(f"[ExplorerAgent] Screenshot failed: {e}")
 
-            # Step 2: Page understanding via Midscene aiQuery
+            # Step 2: Page understanding via Midscene aiQuery (with cache)
             page_info = {}
-            try:
-                page_info = self._adapter.query_page(
-                    "Return JSON with: page_type (list/form/detail/home/tab), "
-                    "page_summary (one sentence in Chinese), "
-                    "key_elements: array of {text, type} for all interactive elements "
-                    "including sidebar menu items, top navigation, buttons, links, and inputs"
-                )
-                if not isinstance(page_info, dict):
-                    page_info = {}
-            except Exception as e:
-                print(f"[ExplorerAgent] query_page failed: {e}")
+            url = self._adapter.get_page_info().get("url", self._current_url)
+            query = "Return JSON with: page_type (list/form/detail/home/tab), page_summary (one sentence in Chinese), key_elements: array of {text, type}"
+            
+            # 尝试从缓存获取
+            cached_result = vl_cache.get(url, query)
+            if cached_result:
+                page_info = cached_result
+                print(f"[ExplorerAgent] Cache hit for {url[:50]}...")
+            else:
+                try:
+                    page_info = self._adapter.query_page(query)
+                    if not isinstance(page_info, dict):
+                        page_info = {}
+                    # 缓存结果
+                    vl_cache.set(url, query, page_info)
+                except Exception as e:
+                    print(f"[ExplorerAgent] query_page failed: {e}")
 
             page_type = page_info.get("page_type", "unknown")
             page_summary = page_info.get("page_summary", "")
