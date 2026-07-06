@@ -334,6 +334,8 @@ class ExplorerAgent:
                     step_data["action"] = "skipped"
                     step_data["target"] = f"duplicate: {instruction[:60]}"
                     results["steps"].append(step_data)
+                    # 记录跳过的步骤到数据库
+                    self._record_step(step_data, {"instruction": instruction, "type": "skipped"})
                     continue
 
                 self._recent_instructions.append(instruction)
