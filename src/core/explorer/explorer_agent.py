@@ -250,18 +250,22 @@ class ExplorerAgent:
             else:
                 self._consecutive_no_new = 0
 
-            # Step 5: Generate test cases for new pages
-            if is_new and key_elements:
+            # Step 5: Generate test cases (每次操作后都尝试生成)
+            if key_elements:
                 cases = self._case_designer.generate_from_elements(
                     url, page_type, page_summary, key_elements, strategy
                 )
-                for case in cases:
+                # 只保留新用例（避免重复）
+                new_cases = [c for c in cases 
+                           if not any(existing.get("name") == c.get("name") 
+                                     for existing in results["cases_generated"])]
+                for case in new_cases:
                     case["exploration_path"] = self._path_id
                     case["step_generated"] = self._step_count + 1
                     self._all_generated_cases.append(case)
                     self._save_single_case(case)
                     step_data["cases_this_step"] += 1
-                results["cases_generated"].extend(cases)
+                results["cases_generated"].extend(new_cases)
 
             # Step 6: Strategy-driven action (AI planning)
             # Build DecisionContext for DecisionEngine
