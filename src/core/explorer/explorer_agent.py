@@ -16,6 +16,10 @@ from src.core.explorer.decision_engine import DecisionEngine
 from src.core.explorer.heuristic_rules import DecisionContext
 from src.core.explorer.adaptive_learner import AdaptiveLearner
 from src.core.explorer.vl_cache import vl_cache
+from src.core.explorer.context_collector import ContextCollector
+from src.core.explorer.risk_assessor import RiskAssessor
+from src.core.explorer.oracle_engine import OracleEngine, ActionObservation
+from src.core.explorer.coverage_model import CoverageModel, ExitCriteria
 
 
 @dataclass
@@ -62,6 +66,12 @@ class ExplorerAgent:
         self._flow_tracker = FeatureFlowTracker()
         self._decision_engine = DecisionEngine()
         self._adaptive_learner = AdaptiveLearner()
+        
+        # New blind spot components
+        self._context_collector = ContextCollector()
+        self._risk_assessor = RiskAssessor()
+        self._oracle_engine = OracleEngine()
+        self._coverage_model = CoverageModel()
 
     def connect(self, adapter: BaseAdapter, target: str, **kwargs) -> bool:
         """Connect adapter to target."""
@@ -106,6 +116,13 @@ class ExplorerAgent:
         self._explore_start_time = time.time()
         self._platform = platform
 
+        # 盲区1: 上下文采集
+        print("[ExplorerAgent] 采集探索上下文...")
+        exploration_context = self._context_collector.collect(target, requirements)
+        context_issues = self._context_collector.validate()
+        if context_issues:
+            print(f"[ExplorerAgent] 上下文问题: {context_issues}")
+
         # Initialize strategy with rule engine for experience injection
         from src.core.explorer.strategies import DeepStrategy, BroadStrategy, BoundaryStrategy
         rule_engine = None
@@ -131,6 +148,7 @@ class ExplorerAgent:
             "steps_taken": 0,
             "steps": [],
             "path_id": "",
+            "context_summary": self._context_collector.get_summary(),
         }
 
         self._init_store()
@@ -396,6 +414,27 @@ class ExplorerAgent:
                 
                 # Record in AdaptiveLearner
                 self._adaptive_learner.record_action_result(feedback)
+                
+                # 盲区3: Oracle 判断
+                observation = ActionObservation(
+                    action=instruction,
+                    before_state={"url": pre_action_url, "page_type": page_type},
+                    after_state={"url": feedback.result_url or pre_action_url, "page_type": page_type},
+                    success=success,
+                    error_message=result.get("error", "") if not success else ""
+                )
+                oracle_results = self._oracle_engine.judge(observation)
+                oracle_consensus = self._oracle_engine.get_consensus(oracle_results)
+                step_data["oracle_consensus"] = oracle_consensus["consensus"]
+                
+                # 如果 Oracle 判定失败，记录缺陷
+                if oracle_consensus["consensus"] == "majority_fail":
+                    results["gaps_found"].append({
+                        "fingerprint": f"{url}:oracle:{instruction}",
+                        "category": "oracle_failure",
+                        "description": f"Oracle 判定失败: {oracle_consensus}",
+                        "page_url": url,
+                    })
 
                 if success:
                     self._consecutive_no_new = 0
