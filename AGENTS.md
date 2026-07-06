@@ -6,8 +6,8 @@
 # Web UI
 streamlit run src/ui/app.py
 
-# Tests (core, ~250 pass)
-pytest tests/unit/ -v --tb=short -q
+# Tests (core, ~101 pass)
+pytest tests/unit/test_explorer_agent.py tests/unit/test_strategies.py tests/unit/test_experience_store.py tests/unit/test_rule_engine.py tests/unit/test_rag_search.py tests/unit/test_report_generator.py tests/unit/test_state_manager.py tests/unit/test_action_feedback.py tests/unit/test_error_recovery.py tests/unit/test_system_map.py tests/unit/test_feature_flow_tracker.py tests/unit/test_heuristic_rules.py tests/unit/test_vl_quota_manager.py tests/unit/test_decision_engine.py tests/unit/test_adaptive_learner.py tests/unit/test_context_collector.py tests/unit/test_risk_assessor.py tests/unit/test_oracle_engine.py tests/unit/test_coverage_model.py tests/unit/test_learning_loop.py -v --tb=short -q
 
 # Midscene Bridge (Node.js subprocess, auto-started by adapter)
 node scripts/midscene_bridge.js
@@ -19,8 +19,27 @@ Python 3.13+ + Streamlit UI + Midscene.js (Node subprocess) + SQLite.
 
 **Explorer loop**: `ExplorerAgent.explore()` → adapter (MidsceneBridge HTTP) → strategy.decide() → aiAct → record step → extract experience → inject rules into next exploration.
 
+**Brain Architecture (New)**:
+```
+ExplorerAgent
+    ├── ContextCollector (盲区1: 上下文采集)
+    ├── RiskAssessor (盲区2: 风险评估)
+    ├── OracleEngine (盲区3: Oracle 判断)
+    ├── LearningLoop (盲区4: 螺旋式学习)
+    ├── CoverageModel (盲区5: 覆盖度评估)
+    ├── DecisionEngine (智能决策)
+    │   ├── HeuristicRules (启发式规则)
+    │   └── VLQuotaManager (VL 配额)
+    ├── StateManager (会话状态)
+    ├── SystemMap (系统理解)
+    ├── FeatureFlowTracker (流程追踪)
+    ├── AdaptiveLearner (自适应学习)
+    └── TestCaseDesigner (用例生成)
+```
+
 **Key modules**:
 - `src/core/explorer/` — agent, strategies, rule_engine, experience_extractor, report_generator
+- `src/core/explorer/brain/` — Brain 架构组件
 - `src/adapters/midscene_web_adapter.py` — bridge client, login handling
 - `src/drivers/midscene_bridge.py` — Node.js subprocess HTTP client
 - `src/storage/experience_store.py` — rules, defect patterns, metrics (platform-isolated)
@@ -41,11 +60,13 @@ Python 3.13+ + Streamlit UI + Midscene.js (Node subprocess) + SQLite.
 
 **Login credentials**: Passed via `adapter.connect(username=..., password=...)`. Auto-detects slider captcha via aiQuery.留空则不自动登录。
 
+**VL Performance**: VL model response time is 9-30 seconds per call. Use VL cache to reduce redundant calls. For real exploration, consider using faster VL models.
+
 ## Test Commands
 
 ```bash
-# All core tests (exclude pre-existing broken modules)
-pytest tests/unit/test_explorer_agent.py tests/unit/test_strategies.py tests/unit/test_experience_store.py tests/unit/test_rule_engine.py tests/unit/test_rag_search.py tests/unit/test_report_generator.py -v --tb=short -q
+# All core tests (101 tests)
+pytest tests/unit/test_explorer_agent.py tests/unit/test_strategies.py tests/unit/test_experience_store.py tests/unit/test_rule_engine.py tests/unit/test_rag_search.py tests/unit/test_report_generator.py tests/unit/test_state_manager.py tests/unit/test_action_feedback.py tests/unit/test_error_recovery.py tests/unit/test_system_map.py tests/unit/test_feature_flow_tracker.py tests/unit/test_heuristic_rules.py tests/unit/test_vl_quota_manager.py tests/unit/test_decision_engine.py tests/unit/test_adaptive_learner.py tests/unit/test_context_collector.py tests/unit/test_risk_assessor.py tests/unit/test_oracle_engine.py tests/unit/test_coverage_model.py tests/unit/test_learning_loop.py -v --tb=short -q
 
 # Single test file
 pytest tests/unit/test_explorer_agent.py -v --tb=short -q
