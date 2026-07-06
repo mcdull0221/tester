@@ -25,14 +25,14 @@ class TestCaseDesigner:
 
         cases = []
 
-        # Strategy-specific case generation
-        if page_type == "list_page":
+        # Strategy-specific case generation (支持多种页面类型格式)
+        if page_type in ("list_page", "list"):
             cases.extend(self._generate_list_page_cases(page_url, page_type, elements))
-        elif page_type == "form_page":
+        elif page_type in ("form_page", "form"):
             cases.extend(self._generate_form_page_cases(page_url, page_type, elements))
-        elif page_type == "detail_page":
+        elif page_type in ("detail_page", "detail"):
             cases.extend(self._generate_detail_page_cases(page_url, page_type, elements))
-        elif page_type == "home_page" or page_type == "dashboard":
+        elif page_type in ("home_page", "home", "dashboard"):
             cases.extend(self._generate_dashboard_cases(page_url, page_type, elements))
         else:
             cases.extend(self._generate_generic_cases(page_url, page_type, elements))
@@ -48,95 +48,94 @@ class TestCaseDesigner:
         cases = []
         buttons = [e for e in elements if e.get("type") == "button"]
         inputs = [e for e in elements if e.get("type") == "input"]
-        dropdowns = [e for e in elements if e.get("type") == "dropdown"]
-        links = [e for e in elements if e.get("type") in ("link", "button") and "查看" in e.get("text", "")]
-        pagination = [e for e in elements if e.get("type") == "pagination"]
-
-        # Case 1: View detail from list
-        if links:
-            el = links[0]
-            cases.append({
-                "name": f"列表页-查看{el.get('text', '详情')}",
-                "priority": "P0",
-                "page_url": url,
-                "steps": [
-                    {"action": "tap", "target": el.get("text", ""), "description": f"点击{el.get('text', '')}进入详情"},
-                    {"action": "assert", "target": "page_changed", "description": "验证页面跳转到详情页"},
-                ],
-            })
-
-        # Case 2: Search/filter
-        if inputs and buttons:
-            search_btn = [b for b in buttons if "搜索" in b.get("text", "")]
-            if search_btn:
+        
+        # Case 1: 每个按钮都生成用例
+        for btn in buttons:
+            btn_text = btn.get("text", "按钮")
+            if btn_text in ["创建", "新增", "添加"]:
+                cases.append({
+                    "name": f"列表页-创建{btn_text}",
+                    "priority": "P0",
+                    "page_url": url,
+                    "steps": [
+                        {"action": "tap", "target": btn_text, "description": f"点击{btn_text}按钮"},
+                        {"action": "assert", "target": "form_visible", "description": f"验证{btn_text}表单显示"},
+                    ],
+                })
+            elif btn_text in ["编辑", "修改"]:
+                cases.append({
+                    "name": f"列表页-{btn_text}记录",
+                    "priority": "P1",
+                    "page_url": url,
+                    "steps": [
+                        {"action": "tap", "target": btn_text, "description": f"点击{btn_text}按钮"},
+                        {"action": "assert", "target": "form_visible", "description": f"验证{btn_text}表单显示"},
+                    ],
+                })
+            elif btn_text in ["删除", "移除"]:
+                cases.append({
+                    "name": f"列表页-{btn_text}记录",
+                    "priority": "P1",
+                    "page_url": url,
+                    "steps": [
+                        {"action": "tap", "target": btn_text, "description": f"点击{btn_text}按钮"},
+                        {"action": "assert", "target": "confirm_dialog", "description": f"验证{btn_text}确认对话框显示"},
+                    ],
+                })
+            elif btn_text in ["搜索", "查询"]:
                 cases.append({
                     "name": "列表页-搜索筛选",
                     "priority": "P1",
                     "page_url": url,
                     "steps": [
-                        {"action": "input", "target": inputs[0].get("text", ""), "value": "测试", "description": "输入搜索关键词"},
-                        {"action": "tap", "target": search_btn[0].get("text", ""), "description": "点击搜索按钮"},
+                        {"action": "input", "target": "搜索框", "value": "测试", "description": "输入搜索关键词"},
+                        {"action": "tap", "target": btn_text, "description": f"点击{btn_text}按钮"},
                         {"action": "assert", "target": "results_updated", "description": "验证列表数据刷新"},
                     ],
                 })
-
-        # Case 3: Reset filters
-        reset_btn = [b for b in buttons if "重置" in b.get("text", "")]
-        if reset_btn and inputs:
-            cases.append({
-                "name": "列表页-重置筛选",
-                "priority": "P2",
-                "page_url": url,
-                "steps": [
-                    {"action": "input", "target": inputs[0].get("text", ""), "value": "测试", "description": "输入筛选条件"},
-                    {"action": "tap", "target": reset_btn[0].get("text", ""), "description": "点击重置"},
-                    {"action": "assert", "target": "filters_cleared", "description": "验证筛选条件已清空"},
-                ],
-            })
-
-        # Case 4: Pagination
-        if pagination:
-            next_pages = [p for p in pagination if p.get("text", "").isdigit() and p.get("text") != "1"]
-            if next_pages:
+            elif btn_text in ["导出", "下载"]:
                 cases.append({
-                    "name": "列表页-翻页",
+                    "name": f"列表页-{btn_text}数据",
                     "priority": "P2",
                     "page_url": url,
                     "steps": [
-                        {"action": "tap", "target": next_pages[0].get("text", ""), "description": f"点击第{next_pages[0].get('text', '')}页"},
-                        {"action": "assert", "target": "page_changed", "description": "验证列表数据切换到第2页"},
+                        {"action": "tap", "target": btn_text, "description": f"点击{btn_text}按钮"},
+                        {"action": "assert", "target": "download_started", "description": f"验证{btn_text}操作开始"},
                     ],
                 })
-
-        # Case 5: Dropdown filter
-        if dropdowns:
+        
+        # Case 2: 输入框搜索
+        if inputs:
             cases.append({
-                "name": f"列表页-筛选{dropdowns[0].get('text', '')}",
+                "name": "列表页-输入框筛选",
                 "priority": "P2",
                 "page_url": url,
                 "steps": [
-                    {"action": "tap", "target": dropdowns[0].get("text", ""), "description": f"展开{dropdowns[0].get('text', '')}下拉框"},
-                    {"action": "assert", "target": "dropdown_visible", "description": "验证下拉选项列表显示"},
+                    {"action": "input", "target": inputs[0].get("text", ""), "value": "测试", "description": f"在{inputs[0].get('text', '')}中输入内容"},
+                    {"action": "assert", "target": "input_accepted", "description": "验证输入被接受"},
                 ],
             })
-
+        
         return cases
 
     def _generate_form_page_cases(self, url: str, page_type: str, elements: list[dict]) -> list[dict]:
         cases = []
         inputs = [e for e in elements if e.get("type") in ("input", "textarea")]
-        submit = [e for e in elements if e.get("type") == "button" and any(k in e.get("text", "") for k in ("提交", "保存", "确定", "创建"))]
-
+        buttons = [e for e in elements if e.get("type") == "button"]
+        submit = [b for b in buttons if any(k in b.get("text", "") for k in ("提交", "保存", "确定", "创建"))]
+        cancel = [b for b in buttons if any(k in b.get("text", "") for k in ("取消", "返回", "关闭"))]
+        
+        # Case 1: 正常提交
         if inputs and submit:
-            # Case 1: Submit with valid data
             steps = []
             for inp in inputs[:5]:
                 steps.append({"action": "input", "target": inp.get("text", ""), "value": "测试数据", "description": f"填写{inp.get('text', '')}"})
             steps.append({"action": "tap", "target": submit[0].get("text", ""), "description": "提交表单"})
             steps.append({"action": "assert", "target": "submit_success", "description": "验证提交成功提示"})
             cases.append({"name": "表单页-正常提交", "priority": "P0", "page_url": url, "steps": steps})
-
-            # Case 2: Submit with empty required fields
+        
+        # Case 2: 空值校验
+        if submit:
             cases.append({
                 "name": "表单页-空值校验",
                 "priority": "P1",
@@ -146,7 +145,34 @@ class TestCaseDesigner:
                     {"action": "assert", "target": "validation_error", "description": "验证必填项校验提示出现"},
                 ],
             })
-
+        
+        # Case 3: 取消操作
+        if cancel:
+            cases.append({
+                "name": "表单页-取消操作",
+                "priority": "P2",
+                "page_url": url,
+                "steps": [
+                    {"action": "input", "target": "表单", "value": "测试数据", "description": "填写一些数据"},
+                    {"action": "tap", "target": cancel[0].get("text", ""), "description": f"点击{cancel[0].get('text', '')}"},
+                    {"action": "assert", "target": "form_closed", "description": "验证表单关闭"},
+                ],
+            })
+        
+        # Case 4: 每个输入框的边界值测试
+        for inp in inputs[:3]:
+            inp_name = inp.get("text", "输入框")
+            cases.append({
+                "name": f"表单页-{inp_name}边界值",
+                "priority": "P2",
+                "page_url": url,
+                "steps": [
+                    {"action": "input", "target": inp_name, "value": "", "description": f"清空{inp_name}"},
+                    {"action": "tap", "target": submit[0].get("text", "") if submit else "提交", "description": "提交"},
+                    {"action": "assert", "target": "validation_error", "description": f"验证{inp_name}校验"},
+                ],
+            })
+        
         return cases
 
     def _generate_detail_page_cases(self, url: str, page_type: str, elements: list[dict]) -> list[dict]:
