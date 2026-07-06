@@ -142,15 +142,39 @@ class ExplorerAgent:
         screenshots_dir.mkdir(exist_ok=True)
 
         while not self._is_complete():
-            # Check if Bridge is still alive
-            try:
-                health = self._adapter._bridge.health() if self._adapter._bridge else {}
-                if not health.get("ok"):
-                    print("[ExplorerAgent] Bridge not responding, stopping exploration")
+            # Check if Bridge is still alive with retry
+            bridge_healthy = False
+            for retry in range(3):  # 最多重试 3 次
+                try:
+                    health = self._adapter._bridge.health() if self._adapter._bridge else {}
+                    if health.get("ok"):
+                        bridge_healthy = True
+                        break
+                    else:
+                        print(f"[ExplorerAgent] Bridge not responding, retry {retry+1}/3...")
+                        time.sleep(2)  # 等待 2 秒后重试
+                except Exception as e:
+                    print(f"[ExplorerAgent] Bridge health check failed: {e}, retry {retry+1}/3...")
+                    time.sleep(2)
+            
+            if not bridge_healthy:
+                print("[ExplorerAgent] Bridge unhealthy after 3 retries, attempting restart...")
+                try:
+                    # 尝试重启 Bridge
+                    if self._adapter._bridge:
+                        self._adapter._bridge.stop()
+                        time.sleep(2)
+                        self._adapter._bridge.start()
+                        time.sleep(3)
+                        # 再次检查
+                        health = self._adapter._bridge.health()
+                        if not health.get("ok"):
+                            print("[ExplorerAgent] Bridge restart failed, stopping exploration")
+                            break
+                        print("[ExplorerAgent] Bridge restarted successfully")
+                except Exception as e:
+                    print(f"[ExplorerAgent] Bridge restart failed: {e}")
                     break
-            except Exception:
-                print("[ExplorerAgent] Bridge health check failed, stopping exploration")
-                break
 
             step_data = {
                 "step": self._step_count + 1,
