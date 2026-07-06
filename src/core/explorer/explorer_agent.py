@@ -320,6 +320,11 @@ class ExplorerAgent:
             
             # Use DecisionEngine instead of Strategy
             instruction = self._decision_engine.decide(context)
+            
+            # 如果没有指令，使用默认指令
+            if not instruction:
+                instruction = "向下滚动页面查看更多内容"
+            
             if instruction:
                 # Deduplicate: skip if same instruction repeated on SAME page within last 2 steps
                 if instruction in self._recent_instructions[-2:] and url == self._last_instruction_url:
