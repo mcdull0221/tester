@@ -20,6 +20,7 @@ from src.core.explorer.context_collector import ContextCollector
 from src.core.explorer.risk_assessor import RiskAssessor
 from src.core.explorer.oracle_engine import OracleEngine, ActionObservation
 from src.core.explorer.coverage_model import CoverageModel, ExitCriteria
+from src.core.explorer.learning_loop import LearningLoop
 
 
 @dataclass
@@ -72,6 +73,7 @@ class ExplorerAgent:
         self._risk_assessor = RiskAssessor()
         self._oracle_engine = OracleEngine()
         self._coverage_model = CoverageModel()
+        self._learning_loop = LearningLoop()
 
     def connect(self, adapter: BaseAdapter, target: str, **kwargs) -> bool:
         """Connect adapter to target."""
@@ -435,6 +437,21 @@ class ExplorerAgent:
                         "description": f"Oracle 判定失败: {oracle_consensus}",
                         "page_url": url,
                     })
+                
+                # 盲区4: 螺旋式学习循环
+                learning_result = self._learning_loop.iterate({
+                    "page_info": {"url": url, "page_type": page_type, "key_elements": key_elements},
+                    "observation": {
+                        "page_changed": feedback.result_url != pre_action_url if feedback.result_url else False,
+                        "new_elements": [],
+                        "error_occurred": not success,
+                    },
+                    "instruction": instruction,
+                    "success": success,
+                    "oracle_results": [{"passed": r.passed, "type": r.oracle_type.value} for r in oracle_results],
+                })
+                step_data["learning_insights"] = learning_result.get("insights", [])
+                step_data["learning_adjustments"] = learning_result.get("adjustments", [])
 
                 if success:
                     self._consecutive_no_new = 0
