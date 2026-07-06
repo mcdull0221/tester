@@ -196,17 +196,23 @@ class TestCaseDesigner:
 
     def _generate_dashboard_cases(self, url: str, page_type: str, elements: list[dict]) -> list[dict]:
         cases = []
-        cards = [e for e in elements if e.get("type") in ("link", "button") and e.get("location") in ("center-left", "center", "center-right")]
-        if cards:
+        
+        # 查找所有可点击元素（不依赖 location 属性）
+        clickable = [e for e in elements if e.get("type") in ("link", "button", "menu_item")]
+        
+        # 为每个可点击元素生成用例
+        for elem in clickable:
+            elem_text = elem.get("text", "未知")
             cases.append({
-                "name": "首页-功能入口导航",
-                "priority": "P0",
+                "name": f"首页-点击{elem_text}",
+                "priority": "P1",
                 "page_url": url,
                 "steps": [
-                    {"action": "tap", "target": cards[0].get("text", ""), "description": f"点击{cards[0].get('text', '')}入口"},
-                    {"action": "assert", "target": "page_changed", "description": "验证跳转到目标页面"},
+                    {"action": "tap", "target": elem_text, "description": f"点击{elem_text}"},
+                    {"action": "assert", "target": "page_changed", "description": f"验证跳转到{elem_text}页面"},
                 ],
             })
+        
         return cases
 
     def _generate_generic_cases(self, url: str, page_type: str, elements: list[dict]) -> list[dict]:
