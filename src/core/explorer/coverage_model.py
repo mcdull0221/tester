@@ -155,35 +155,42 @@ class CoverageModel:
     def should_stop(self) -> Dict[str, Any]:
         """判断是否应该停止探索
         
+        使用组合条件判断：
+        1. 时间盒到期 且 风险覆盖达标 → 停止
+        2. 所有极高风险功能已探索 → 停止
+        3. 发现最少缺陷数 → 停止
+        4. 功能覆盖度达标 → 停止
+        
         Returns:
             包含 should_stop 原因的字典
         """
         reasons = []
         
-        # 检查功能覆盖度
+        # 获取各项指标
         functional_coverage = self._get_functional_coverage()
-        if functional_coverage >= self._criteria.min_functional_coverage:
-            reasons.append(f"功能覆盖度达到 {functional_coverage:.0%}")
-        
-        # 检查风险覆盖度
         risk_coverage = self._get_risk_coverage()
-        if risk_coverage >= self._criteria.min_risk_coverage:
-            reasons.append(f"风险覆盖度达到 {risk_coverage:.0%}")
-        
-        # 检查时间盒
         elapsed = time.time() - self._start_time
-        if elapsed >= self._criteria.max_duration_sec:
-            reasons.append(f"达到最大探索时间 {self._criteria.max_duration_sec}秒")
         
-        # 检查极高风险功能
+        # 条件1: 时间盒到期 且 风险覆盖达标
+        time_expired = elapsed >= self._criteria.max_duration_sec
+        risk_met = risk_coverage >= self._criteria.min_risk_coverage
+        
+        if time_expired and risk_met:
+            reasons.append(f"时间盒到期({elapsed:.0f}秒) 且 风险覆盖达标({risk_coverage:.0%})")
+        
+        # 条件2: 所有极高风险功能已探索
         if self._criteria.require_all_critical:
             if self._metrics.critical_features > 0:
                 if self._metrics.critical_explored >= self._metrics.critical_features:
                     reasons.append("所有极高风险功能已探索")
         
-        # 检查最少缺陷数（必须找到至少 1 个缺陷）
+        # 条件3: 发现最少缺陷数
         if self._criteria.min_defects_found > 0 and self._defect_count >= self._criteria.min_defects_found:
             reasons.append(f"发现 {self._defect_count} 个缺陷")
+        
+        # 条件4: 功能覆盖度达标
+        if functional_coverage >= self._criteria.min_functional_coverage:
+            reasons.append(f"功能覆盖度达到 {functional_coverage:.0%}")
         
         should_stop = len(reasons) > 0
         

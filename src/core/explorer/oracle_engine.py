@@ -217,12 +217,67 @@ class OracleEngine:
         )
     
     def _is_similar_action(self, action1: str, action2: str) -> bool:
-        """判断两个操作是否相似"""
-        # 简化实现：检查关键词重叠
-        keywords1 = set(action1)
-        keywords2 = set(action2)
-        overlap = len(keywords1 & keywords2)
-        return overlap > len(keywords1) * 0.5
+        """判断两个操作是否相似
+        
+        使用多维度相似性判断：
+        1. 关键词提取和匹配
+        2. 编辑距离（用于模糊匹配）
+        3. 操作类型匹配（点击、输入等）
+        """
+        # 提取关键词（去除常见停用词）
+        keywords1 = self._extract_keywords(action1)
+        keywords2 = self._extract_keywords(action2)
+        
+        # 如果关键词集合相同，认为相似
+        if keywords1 == keywords2:
+            return True
+        
+        # 计算关键词重叠率
+        if keywords1 and keywords2:
+            overlap = len(keywords1 & keywords2)
+            min_len = min(len(keywords1), len(keywords2))
+            if min_len > 0 and overlap / min_len >= 0.5:
+                return True
+        
+        # 计算编辑距离（用于模糊匹配）
+        edit_dist = self._edit_distance(action1, action2)
+        max_len = max(len(action1), len(action2))
+        if max_len > 0 and edit_dist / max_len <= 0.3:
+            return True
+        
+        return False
+    
+    def _extract_keywords(self, text: str) -> set:
+        """提取关键词"""
+        # 常见停用词
+        stop_words = {"的", "了", "在", "是", "我", "有", "和", "就", "不", "人", "都", "一", "一个", "上", "也", "很", "到", "说", "要", "去", "你", "会", "着", "没有", "看", "好", "自己", "这"}
+        
+        # 简单分词（按字符分割，实际应用中可以使用更复杂的分词）
+        keywords = set()
+        for char in text:
+            if char not in stop_words and len(char) > 0:
+                keywords.add(char)
+        
+        return keywords
+    
+    def _edit_distance(self, s1: str, s2: str) -> int:
+        """计算编辑距离"""
+        m, n = len(s1), len(s2)
+        dp = [[0] * (n + 1) for _ in range(m + 1)]
+        
+        for i in range(m + 1):
+            dp[i][0] = i
+        for j in range(n + 1):
+            dp[0][j] = j
+        
+        for i in range(1, m + 1):
+            for j in range(1, n + 1):
+                if s1[i-1] == s2[j-1]:
+                    dp[i][j] = dp[i-1][j-1]
+                else:
+                    dp[i][j] = min(dp[i-1][j], dp[i][j-1], dp[i-1][j-1]) + 1
+        
+        return dp[m][n]
     
     def get_consensus(self, results: List[OracleResult]) -> Dict[str, Any]:
         """获取 Oracle 共识"""

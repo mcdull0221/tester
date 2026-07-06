@@ -78,7 +78,6 @@ class LearningLoop:
         
         all_results = {}
         cycle_complete = False
-        current_input = action_result.copy()
         
         # 执行完整循环直到回到 UNDERSTAND 阶段
         max_phases = 10  # 防止无限循环
@@ -88,10 +87,18 @@ class LearningLoop:
             phase_count += 1
             current_phase = self._state.current_phase
             
+            # 根据阶段选择合适的输入数据
+            if current_phase in [LearningPhase.UNDERSTAND, LearningPhase.DESIGN]:
+                # 理解和设计阶段使用原始输入
+                phase_input = action_result
+            else:
+                # 其他阶段使用累积的结果
+                phase_input = {**action_result, **all_results}
+            
             # 执行当前阶段
             handler = self._phase_handlers.get(current_phase)
             if handler:
-                result = handler(current_input)
+                result = handler(phase_input)
             else:
                 result = {"next_phase": LearningPhase.EXECUTE}
             
@@ -114,9 +121,6 @@ class LearningLoop:
             next_phase = result.get("next_phase")
             if next_phase:
                 self._state.current_phase = next_phase
-            
-            # 将当前阶段的结果传递给下一阶段
-            current_input.update(result)
         
         all_results["cycle_complete"] = cycle_complete
         return all_results
