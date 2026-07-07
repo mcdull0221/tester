@@ -21,6 +21,7 @@ from src.core.explorer.risk_assessor import RiskAssessor
 from src.core.explorer.oracle_engine import OracleEngine, ActionObservation
 from src.core.explorer.coverage_model import CoverageModel, ExitCriteria
 from src.core.explorer.learning_loop import LearningLoop
+from src.core.explorer.llm_brain import LLMBrain, BrainContext, Tool
 
 
 @dataclass
@@ -74,6 +75,9 @@ class ExplorerAgent:
         self._oracle_engine = OracleEngine()
         self._coverage_model = CoverageModel()
         self._learning_loop = LearningLoop()
+        
+        # LLM Brain
+        self._llm_brain = None
 
     def connect(self, adapter: BaseAdapter, target: str, **kwargs) -> bool:
         """Connect adapter to target."""
@@ -98,6 +102,41 @@ class ExplorerAgent:
             self._store._conn.commit()
         except Exception as e:
             print(f"[ExplorerAgent] Store init failed: {e}")
+    
+    def _init_llm_brain(self):
+        """初始化 LLM Brain"""
+        try:
+            # 创建 LLM 回调函数
+            def llm_callback(prompt):
+                # 使用 Midscene 的 VL 模型进行思考
+                return self._adapter.query_page(prompt)
+            
+            self._llm_brain = LLMBrain(llm_callback=llm_callback)
+            
+            # 注册工具
+            self._llm_brain.register_tool(Tool(
+                name="click",
+                description="点击页面元素",
+                parameters={"text": "string"},
+                callback=lambda x: self._adapter.act_planning(f"点击「{x}」按钮")
+            ))
+            self._llm_brain.register_tool(Tool(
+                name="navigate",
+                description="导航到指定 URL",
+                parameters={"url": "string"},
+                callback=lambda x: self._adapter.navigate(x)
+            ))
+            self._llm_brain.register_tool(Tool(
+                name="scroll",
+                description="滚动页面",
+                parameters={},
+                callback=lambda x: self._adapter.act_planning("向下滚动页面")
+            ))
+            
+            print("[ExplorerAgent] LLM Brain initialized")
+        except Exception as e:
+            print(f"[ExplorerAgent] LLM Brain init failed: {e}")
+            self._llm_brain = None
 
     def explore(self, target: str, requirements: dict = None,
                 strategy: str = "broad", platform: str = "web",
@@ -124,6 +163,9 @@ class ExplorerAgent:
         context_issues = self._context_collector.validate()
         if context_issues:
             print(f"[ExplorerAgent] 上下文问题: {context_issues}")
+        
+        # 初始化 LLM Brain
+        self._init_llm_brain()
 
         # Initialize strategy with rule engine for experience injection
         from src.core.explorer.strategies import DeepStrategy, BroadStrategy, BoundaryStrategy
@@ -329,8 +371,21 @@ class ExplorerAgent:
                 consecutive_no_new=self._consecutive_no_new
             )
             
-            # Use DecisionEngine instead of Strategy
-            instruction = self._decision_engine.decide(context)
+            # Use LLM Brain or DecisionEngine
+            if self._llm_brain:
+                # 使用 LLM Brain 进行决策
+                brain_context = BrainContext(
+                    current_url=url,
+                    page_type=page_type,
+                    page_summary=page_summary,
+                    key_elements=key_elements,
+                    history=self._action_history[-5:],
+                    tools=list(self._llm_brain._tools.values())
+                )
+                instruction = self._llm_brain.decide(brain_context)
+            else:
+                # 降级到 DecisionEngine
+                instruction = self._decision_engine.decide(context)
             
             # 如果没有指令，使用默认指令
             if not instruction:
