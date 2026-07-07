@@ -210,7 +210,9 @@ class ExplorerAgent:
         # 如果 AgentLoop 可用，使用 AgentLoop 进行探索
         if self._agent_loop:
             print("[ExplorerAgent] 使用 AgentLoop 进行自主探索...")
-            agent_results = self._agent_loop.run(target, max_iterations=15)
+            # 动态步数：基于 StopConditions 中的 max_steps
+            max_iterations = self._stop.max_steps
+            agent_results = self._agent_loop.run(target, max_iterations=max_iterations)
             
             # 将 AgentLoop 结果转换为 ExplorerAgent 格式
             results["steps_taken"] = agent_results.get("iterations", 0)

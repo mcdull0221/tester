@@ -286,6 +286,14 @@ def _start_full_auto_exploration(platform: str, target: str, extra_config: dict)
         "phase2": {"pages": 0, "cases": 0, "gaps": 0},
         "phase3": {"pages": 0, "cases": 0, "gaps": 0},
     }
+    
+    # 共享的经验数据
+    shared_experience = {
+        "visited_urls": set(),
+        "visited_texts": set(),
+        "discovered_pages": {},
+        "generated_cases": [],
+    }
 
     # Phase 1: Structure Discovery
     phase_status.info("📋 **阶段 1/3: 结构发现** — 广度优先探索，发现所有页面")
@@ -293,9 +301,16 @@ def _start_full_auto_exploration(platform: str, target: str, extra_config: dict)
         target, "broad", phase1_steps,
         f"阶段 1: 结构发现 ({phase1_steps} 步)",
         username=username, password=password, headless=not show_browser,
+        shared_experience=shared_experience,
     )
     results["phase1"] = phase1_result
     overall_progress.progress(phase1_steps / total_steps)
+    
+    # 阶段间经验传递
+    shared_experience["visited_urls"].update(phase1_result.get("visited_urls", set()))
+    shared_experience["visited_texts"].update(phase1_result.get("visited_texts", set()))
+    shared_experience["discovered_pages"].update(phase1_result.get("discovered_pages", {}))
+    shared_experience["generated_cases"].extend(phase1_result.get("generated_cases", []))
 
     # Phase 2: Feature Coverage
     phase_status.info("🔍 **阶段 2/3: 功能覆盖** — 深度优先，覆盖所有功能")
@@ -303,6 +318,7 @@ def _start_full_auto_exploration(platform: str, target: str, extra_config: dict)
         target, "deep", phase2_steps,
         f"阶段 2: 功能覆盖 ({phase2_steps} 步)",
         username=username, password=password, headless=not show_browser,
+        shared_experience=shared_experience,
     )
     results["phase2"] = phase2_result
     overall_progress.progress((phase1_steps + phase2_steps) / total_steps)
@@ -313,6 +329,7 @@ def _start_full_auto_exploration(platform: str, target: str, extra_config: dict)
         target, "boundary", phase3_steps,
         f"阶段 3: 边界测试 ({phase3_steps} 步)",
         username=username, password=password, headless=not show_browser,
+        shared_experience=shared_experience,
     )
     results["phase3"] = phase3_result
     overall_progress.progress(1.0)
@@ -323,14 +340,22 @@ def _start_full_auto_exploration(platform: str, target: str, extra_config: dict)
 
 
 def _run_exploration_phase(target: str, strategy: str, max_steps: int, phase_name: str,
-                           username: str = "", password: str = "", headless: bool = True) -> dict:
-    """Run a single exploration phase."""
+                           username: str = "", password: str = "", headless: bool = True,
+                           shared_experience: dict = None) -> dict:
+    """Run a single exploration phase with experience sharing."""
     from src.core.explorer.explorer_agent import ExplorerAgent, StopConditions
     from src.adapters.midscene_web_adapter import MidsceneWebAdapter
     from src.storage.knowledge_graph_store import KnowledgeGraphStore
 
     agent = ExplorerAgent()
     agent._stop = StopConditions(max_steps=max_steps)
+    
+    # 传递共享经验
+    if shared_experience:
+        agent._visited_urls = shared_experience.get("visited_urls", set())
+        agent._visited_texts = shared_experience.get("visited_texts", set())
+        agent._discovered_pages = shared_experience.get("discovered_pages", {})
+        agent._all_generated_cases = shared_experience.get("generated_cases", [])
 
     adapter = MidsceneWebAdapter()
     agent.connect(adapter, target, headless=headless, username=username, password=password)
@@ -365,6 +390,11 @@ def _run_exploration_phase(target: str, strategy: str, max_steps: int, phase_nam
         "cases": len(results.get("cases_generated", [])),
         "gaps": len(results.get("gaps_found", [])),
         "steps_data": results.get("steps", []),
+        # 返回共享经验数据
+        "visited_urls": agent._visited_urls if hasattr(agent, '_visited_urls') else set(),
+        "visited_texts": agent._visited_texts if hasattr(agent, '_visited_texts') else set(),
+        "discovered_pages": agent._discovered_pages if hasattr(agent, '_discovered_pages') else {},
+        "generated_cases": agent._all_generated_cases if hasattr(agent, '_all_generated_cases') else [],
     }
 
 
