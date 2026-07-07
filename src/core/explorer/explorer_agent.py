@@ -265,9 +265,8 @@ class ExplorerAgent:
             self._state_manager.record_visit(url)
             self._system_map.update_from_page({"url": url, "page_type": page_type})
             
-            # 标记当前模块为已探索
-            current_module = self._system_map.classify_url(url).name
-            self._system_map.mark_module_explored(current_module)
+            # 不要在这里标记模块为已探索
+            # 模块应该在所有页面都被探索后才标记
             
             self._record_page(url, page_type, page_summary, is_new, key_elements)
 
