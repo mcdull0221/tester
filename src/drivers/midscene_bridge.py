@@ -285,10 +285,10 @@ class MidsceneBridge:
 
     def act(self, prompt: str, *, deep_think: bool = False) -> dict:
         """Complex natural-language instruction with auto-planning."""
-        return self._post('/api/act', {'prompt': prompt, 'deepThink': deep_think}, timeout=300)
+        return self._post('/api/act', {'prompt': prompt, 'deepThink': deep_think}, timeout=600)
 
     def query(self, prompt: str) -> Any:
-        resp = self._post('/api/query', {'prompt': prompt}, timeout=300)
+        resp = self._post('/api/query', {'prompt': prompt}, timeout=600)
         return resp.get('result')
 
     # ── Screenshot ─────────────────────────────────────────────────────────
