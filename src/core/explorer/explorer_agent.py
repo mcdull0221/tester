@@ -187,6 +187,12 @@ class ExplorerAgent:
                         time.sleep(2)
                         self._adapter._bridge.start()
                         time.sleep(3)
+                        # 重新初始化 Bridge
+                        self._adapter._bridge.launch(
+                            headless=True,
+                            viewport={'width': 1920, 'height': 1080},
+                        )
+                        time.sleep(3)
                         # 再次检查
                         health = self._adapter._bridge.health()
                         if not health.get("ok"):
