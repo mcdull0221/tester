@@ -22,6 +22,7 @@ from src.core.explorer.oracle_engine import OracleEngine, ActionObservation
 from src.core.explorer.coverage_model import CoverageModel, ExitCriteria
 from src.core.explorer.learning_loop import LearningLoop
 from src.core.explorer.llm_brain import LLMBrain, BrainContext, Tool
+from src.core.explorer.agent_loop import AgentLoop
 
 
 @dataclass
@@ -78,6 +79,9 @@ class ExplorerAgent:
         
         # LLM Brain
         self._llm_brain = None
+        
+        # AgentLoop
+        self._agent_loop = None
 
     def connect(self, adapter: BaseAdapter, target: str, **kwargs) -> bool:
         """Connect adapter to target."""
@@ -166,6 +170,11 @@ class ExplorerAgent:
         
         # 初始化 LLM Brain
         self._init_llm_brain()
+        
+        # 初始化 AgentLoop
+        if self._llm_brain:
+            self._agent_loop = AgentLoop(brain=self._llm_brain, adapter=self._adapter)
+            print("[ExplorerAgent] AgentLoop initialized")
 
         # Initialize strategy with rule engine for experience injection
         from src.core.explorer.strategies import DeepStrategy, BroadStrategy, BoundaryStrategy
@@ -197,6 +206,45 @@ class ExplorerAgent:
 
         self._init_store()
         results["path_id"] = self._path_id
+
+        # 如果 AgentLoop 可用，使用 AgentLoop 进行探索
+        if self._agent_loop:
+            print("[ExplorerAgent] 使用 AgentLoop 进行自主探索...")
+            agent_results = self._agent_loop.run(target, max_iterations=15)
+            
+            # 将 AgentLoop 结果转换为 ExplorerAgent 格式
+            results["steps_taken"] = agent_results.get("iterations", 0)
+            results["steps"] = [
+                {
+                    "step": i + 1,
+                    "action": a.get("action", ""),
+                    "target": a.get("target", ""),
+                    "success": a.get("success", False),
+                    "page_url": "",
+                    "page_type": "",
+                }
+                for i, a in enumerate(agent_results.get("actions", []))
+            ]
+            
+            # 记录探索步骤到数据库
+            for i, action in enumerate(agent_results.get("actions", [])):
+                step_data = {
+                    "step": i + 1,
+                    "action": action.get("action", ""),
+                    "target": action.get("target", ""),
+                    "success": 1 if action.get("success") else 0,
+                    "page_url": action.get("result_url", ""),
+                    "page_type": "",
+                }
+                self._record_step(step_data, {"instruction": action.get("target", ""), "type": action.get("action", "")})
+            
+            # 完成路径
+            self._finalize_path(results)
+            self._extract_experience(results.get("path_id", ""))
+            self._generate_report(results.get("path_id", ""))
+            
+            self._adapter.disconnect()
+            return results
 
         visited_urls = set()
         visited_texts = set()
