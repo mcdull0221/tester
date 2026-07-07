@@ -46,7 +46,7 @@ def test_plan():
         reason="测试"
     )
     loop._plan(decision)
-    assert len(loop._current_plan) == 2
+    assert len(loop._current_plan) == 1
     assert loop._current_plan[0]["action"] == "click"
 
 

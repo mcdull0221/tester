@@ -130,12 +130,17 @@ class AgentLoop:
             results["decisions"].append(decision.__dict__)
             
             # 3. 规划（如果需要）
-            if not self._current_plan:
+            if not self._current_plan or self._plan_index >= len(self._current_plan):
                 self._plan(decision)
             
             # 4. 执行
             action_result = self._act()
             results["actions"].append(action_result.__dict__)
+            
+            # 5. 清空计划（执行完成后）
+            if self._plan_index >= len(self._current_plan):
+                self._current_plan = []
+                self._plan_index = 0
             
             # 5. 反思
             reflection = self._reflect(observation, decision, action_result)
@@ -261,12 +266,19 @@ class AgentLoop:
         """启发式思考（LLM 不可用时的降级方案）"""
         # 基于规则的简单决策
         if observation.key_elements:
-            # 找到可点击的元素
-            clickable = [e for e in observation.key_elements 
-                        if e.get("type") in ["button", "link", "menu_item"]]
+            # 找到可点击的元素（处理 dict 和 str 两种格式）
+            clickable = []
+            for e in observation.key_elements:
+                if isinstance(e, dict):
+                    if e.get("type") in ["button", "link", "menu_item"]:
+                        clickable.append(e)
+                elif isinstance(e, str):
+                    # 字符串格式，假设是按钮文本
+                    clickable.append({"text": e, "type": "button"})
+            
             if clickable:
                 # 优先选择操作类按钮
-                action_keywords = ["创建", "编辑", "删除", "查看", "详情"]
+                action_keywords = ["创建", "编辑", "删除", "查看", "详情", "订单", "用户"]
                 action_buttons = [b for b in clickable 
                                 if any(kw in b.get("text", "") for kw in action_keywords)]
                 if action_buttons:
@@ -294,16 +306,18 @@ class AgentLoop:
         """规划：制定行动计划"""
         print("[规划] 制定行动计划...")
         
-        # 基于决策制定计划
+        # 基于决策制定计划（简单计划，只执行主要操作）
         if decision.action == "click":
             self._current_plan = [
                 {"action": "click", "target": decision.target},
-                {"action": "observe", "target": "new_page"},
             ]
         elif decision.action == "navigate":
             self._current_plan = [
                 {"action": "navigate", "target": decision.target},
-                {"action": "observe", "target": "new_page"},
+            ]
+        elif decision.action == "scroll":
+            self._current_plan = [
+                {"action": "scroll", "target": ""},
             ]
         else:
             self._current_plan = [
@@ -457,7 +471,14 @@ class AgentLoop:
         
         # 更新元素有效性
         for elem in observation.key_elements:
-            elem_text = elem.get("text", "")
+            # 处理 dict 和 str 两种格式
+            if isinstance(elem, dict):
+                elem_text = elem.get("text", "")
+            elif isinstance(elem, str):
+                elem_text = elem
+            else:
+                continue
+            
             if elem_text:
                 if elem_text not in self._knowledge_base["element_effectiveness"]:
                     self._knowledge_base["element_effectiveness"][elem_text] = {"clicks": 0, "successes": 0}
