@@ -79,10 +79,24 @@ class LLMBrain:
         
         # 调用 LLM 进行思考
         if self._llm_callback:
-            response = self._llm_callback(prompt)
             try:
-                # 解析 LLM 响应
-                decision = json.loads(response)
+                response = self._llm_callback(prompt)
+                
+                # 处理不同类型的响应
+                if isinstance(response, dict):
+                    # 直接是字典，使用它
+                    decision = response
+                elif isinstance(response, str):
+                    # 尝试解析 JSON 字符串
+                    try:
+                        decision = json.loads(response)
+                    except json.JSONDecodeError:
+                        # JSON 解析失败，使用启发式规则
+                        return self._heuristic_think(context)
+                else:
+                    return self._heuristic_think(context)
+                
+                # 从决策中提取动作和目标
                 action = decision.get("action", "")
                 target = decision.get("target", "")
                 
@@ -100,10 +114,9 @@ class LLMBrain:
                 
                 self._state = BrainState.IDLE
                 return result
-            except json.JSONDecodeError:
-                # JSON 解析失败，返回原始响应
-                self._state = BrainState.IDLE
-                return response
+            except Exception as e:
+                print(f"  [LLM Brain] 思考失败: {e}")
+                return self._heuristic_think(context)
         
         # 降级到启发式规则
         return self._heuristic_think(context)
@@ -201,19 +214,24 @@ class LLMBrain:
     
     def _build_think_prompt(self, context: BrainContext) -> str:
         """构建思考提示"""
+        # 安全处理列表切片
+        key_elements = context.key_elements[:5] if isinstance(context.key_elements, list) else []
+        history = context.history[-5:] if isinstance(context.history, list) else []
+        tools = context.tools[:5] if isinstance(context.tools, list) else []
+        
         prompt = f"""你是一个智能测试助手，正在测试一个 Web 应用。
 
 当前状态：
 - URL: {context.current_url}
 - 页面类型: {context.page_type}
 - 页面摘要: {context.page_summary}
-- 页面元素: {json.dumps(context.key_elements[:5], ensure_ascii=False)}
+- 页面元素: {json.dumps(key_elements, ensure_ascii=False)}
 
 历史操作:
-{json.dumps(context.history[-5:], ensure_ascii=False)}
+{json.dumps(history, ensure_ascii=False)}
 
 可用工具:
-{json.dumps([{"name": t.name, "description": t.description} for t in context.tools], ensure_ascii=False)}
+{json.dumps([{"name": t.name, "description": t.description} for t in tools], ensure_ascii=False)}
 
 请分析当前状态，决定下一步操作。返回 JSON 格式：
 {{
@@ -265,12 +283,25 @@ class LLMBrain:
         """启发式思考（LLM 不可用时的降级方案）"""
         # 基于规则的简单决策
         if context.key_elements:
-            # 找到可点击的元素
-            clickable = [e for e in context.key_elements if e.get("type") in ["button", "link", "menu_item"]]
+            # 找到可点击的元素（处理 dict 和 str 两种格式）
+            clickable = []
+            for e in context.key_elements:
+                if isinstance(e, dict):
+                    if e.get("type") in ["button", "link", "menu_item"]:
+                        clickable.append(e)
+                elif isinstance(e, str):
+                    # 字符串格式，假设是按钮文本
+                    clickable.append({"text": e, "type": "button"})
+            
             if clickable:
+                # 优先选择操作类按钮
+                action_keywords = ["创建", "编辑", "删除", "查看", "详情", "订单", "用户"]
+                action_buttons = [b for b in clickable 
+                                if any(kw in b.get("text", "") for kw in action_keywords)]
+                if action_buttons:
+                    return f"点击「{action_buttons[0].get('text', '按钮')}」按钮"
                 return f"点击「{clickable[0].get('text', '按钮')}」按钮"
         
-        # 默认操作
         return "向下滚动页面查看更多内容"
     
     def get_memory(self) -> List[Dict[str, Any]]:
