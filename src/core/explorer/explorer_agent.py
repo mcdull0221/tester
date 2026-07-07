@@ -222,13 +222,13 @@ class ExplorerAgent:
                     "action": a.get("action", ""),
                     "target": a.get("target", ""),
                     "success": a.get("success", False),
-                    "page_url": "",
+                    "page_url": a.get("result_url", ""),
                     "page_type": "",
                 }
                 for i, a in enumerate(agent_results.get("actions", []))
             ]
             
-            # 记录探索步骤到数据库
+            # 记录探索步骤、页面和用例到数据库
             for i, action in enumerate(agent_results.get("actions", [])):
                 step_data = {
                     "step": i + 1,
@@ -239,6 +239,35 @@ class ExplorerAgent:
                     "page_type": "",
                 }
                 self._record_step(step_data, {"instruction": action.get("target", ""), "type": action.get("action", "")})
+                
+                # 记录页面到 page_nodes
+                if action.get("success") and action.get("result_url"):
+                    page_url = action.get("result_url", "")
+                    page_type = "unknown"
+                    
+                    # 尝试获取页面信息
+                    try:
+                        page_info = self._adapter.query_page("Return JSON with: page_type, key_elements")
+                        if isinstance(page_info, dict):
+                            page_type = page_info.get("page_type", "unknown")
+                            key_elements = page_info.get("key_elements", [])
+                            
+                            # 记录页面
+                            self._record_page(page_url, page_type, "", True, key_elements)
+                            
+                            # 生成用例
+                            if key_elements:
+                                cases = self._case_designer.generate_from_elements(
+                                    page_url, page_type, "", key_elements, "broad"
+                                )
+                                for case in cases:
+                                    case["exploration_path"] = self._path_id
+                                    case["step_generated"] = i + 1
+                                    self._all_generated_cases.append(case)
+                                    self._save_single_case(case)
+                                    results["cases_generated"].append(case)
+                    except Exception as e:
+                        print(f"  [ExplorerAgent] 记录页面失败: {e}")
             
             # 完成路径
             self._finalize_path(results)
