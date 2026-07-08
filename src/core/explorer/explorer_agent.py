@@ -230,6 +230,10 @@ class ExplorerAgent:
             
             # 记录探索步骤、页面和用例到数据库
             for i, action in enumerate(agent_results.get("actions", [])):
+                # 确保action是字典格式
+                if not isinstance(action, dict):
+                    action = action.__dict__ if hasattr(action, '__dict__') else {}
+                
                 step_data = {
                     "step": i + 1,
                     "action": action.get("action", ""),
