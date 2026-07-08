@@ -248,24 +248,39 @@ class ExplorerAgent:
                     # 尝试获取页面信息
                     try:
                         page_info = self._adapter.query_page("Return JSON with: page_type, key_elements")
+                        
+                        # 处理不同类型的响应
                         if isinstance(page_info, dict):
                             page_type = page_info.get("page_type", "unknown")
                             key_elements = page_info.get("key_elements", [])
-                            
-                            # 记录页面
-                            self._record_page(page_url, page_type, "", True, key_elements)
-                            
-                            # 生成用例
-                            if key_elements:
-                                cases = self._case_designer.generate_from_elements(
-                                    page_url, page_type, "", key_elements, "broad"
-                                )
-                                for case in cases:
-                                    case["exploration_path"] = self._path_id
-                                    case["step_generated"] = i + 1
-                                    self._all_generated_cases.append(case)
-                                    self._save_single_case(case)
-                                    results["cases_generated"].append(case)
+                        elif isinstance(page_info, str):
+                            # 尝试解析 JSON 字符串
+                            try:
+                                import json
+                                page_info = json.loads(page_info)
+                                page_type = page_info.get("page_type", "unknown")
+                                key_elements = page_info.get("key_elements", [])
+                            except json.JSONDecodeError:
+                                page_type = "unknown"
+                                key_elements = []
+                        else:
+                            page_type = "unknown"
+                            key_elements = []
+                        
+                        # 记录页面
+                        self._record_page(page_url, page_type, "", True, key_elements)
+                        
+                        # 生成用例
+                        if key_elements:
+                            cases = self._case_designer.generate_from_elements(
+                                page_url, page_type, "", key_elements, "broad"
+                            )
+                            for case in cases:
+                                case["exploration_path"] = self._path_id
+                                case["step_generated"] = i + 1
+                                self._all_generated_cases.append(case)
+                                self._save_single_case(case)
+                                results["cases_generated"].append(case)
                     except Exception as e:
                         print(f"  [ExplorerAgent] 记录页面失败: {e}")
             
