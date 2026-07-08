@@ -1,4 +1,4 @@
-from scripts.unit_test_generator.code_analyzer import CodeAnalysis
+from .code_analyzer import CodeAnalysis
 
 class TestGenerator:
     def generate(self, analysis: CodeAnalysis, test_name: str) -> str:

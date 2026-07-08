@@ -1,4 +1,4 @@
-from scripts.unit_test_generator.test_runner import TestResult
+from .test_runner import TestResult
 
 class ReportGenerator:
     def generate(self, result: TestResult, source_file: str) -> str:
