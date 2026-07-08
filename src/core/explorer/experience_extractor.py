@@ -43,6 +43,12 @@ class ExperienceExtractor:
         rules = self._rule_engine.extract_rules_from_path(path_id)
 
         failure_patterns = self._extract_failure_patterns(failure_steps)
+        
+        # 新增：提取成功模式
+        success_patterns = self._extract_success_patterns(success_steps)
+        
+        # 新增：提取页面访问模式
+        page_patterns = self._extract_page_patterns(steps)
 
         total = len(steps)
         success_count = len(success_steps)
@@ -54,14 +60,20 @@ class ExperienceExtractor:
         summary = (
             f"探索了 {len(pages)} 个页面，执行 {total} 步，"
             f"成功 {success_count} 步，提取 {len(rules)} 条规则，"
-            f"发现 {len(failure_patterns)} 个失败模式"
+            f"发现 {len(failure_patterns)} 个失败模式，"
+            f"发现 {len(success_patterns)} 个成功模式"
         )
 
         success_paths = [r.get("description", "") for r in rules]
+        success_paths.extend([sp.get("description", "") for sp in success_patterns])
 
         lessons = []
         if failure_patterns:
             lessons.append(f"注意避免: {failure_patterns[0].get('symptom', '')}")
+        if success_patterns:
+            lessons.append(f"成功经验: {success_patterns[0].get('description', '')}")
+        if page_patterns:
+            lessons.append(f"页面模式: {page_patterns[0].get('description', '')}")
 
         self._exp.save_experience_summary(
             path_id=path_id,
@@ -84,6 +96,8 @@ class ExperienceExtractor:
         return {
             "rules_extracted": len(rules),
             "failure_patterns": len(failure_patterns),
+            "success_patterns": len(success_patterns),
+            "page_patterns": len(page_patterns),
             "quality_score": quality_score,
             "summary": summary,
         }
@@ -100,6 +114,61 @@ class ExperienceExtractor:
                 "url": url,
             })
         return patterns[:5]
+    
+    def _extract_success_patterns(self, success_steps: list[dict]) -> list[dict]:
+        """提取成功模式"""
+        patterns = []
+        
+        # 分析成功操作的共同特征
+        action_counts = {}
+        url_counts = {}
+        
+        for step in success_steps:
+            action = step.get("action", "unknown")
+            url = step.get("to_url", "")
+            
+            action_counts[action] = action_counts.get(action, 0) + 1
+            if url:
+                url_counts[url] = url_counts.get(url, 0) + 1
+        
+        # 生成成功模式描述
+        if action_counts:
+            most_common_action = max(action_counts.items(), key=lambda x: x[1])
+            patterns.append({
+                "name": f"成功操作模式: {most_common_action[0]}",
+                "description": f"操作 '{most_common_action[0]}' 成功执行 {most_common_action[1]} 次",
+                "trigger": "成功操作",
+            })
+        
+        if url_counts:
+            most_visited_url = max(url_counts.items(), key=lambda x: x[1])
+            patterns.append({
+                "name": f"高频访问页面: {most_visited_url[0][:30]}",
+                "description": f"页面被访问 {most_visited_url[1]} 次",
+                "trigger": "页面访问",
+            })
+        
+        return patterns[:3]
+    
+    def _extract_page_patterns(self, steps: list[dict]) -> list[dict]:
+        """提取页面访问模式"""
+        patterns = []
+        
+        # 分析页面访问序列
+        url_sequence = [s.get("to_url", "") for s in steps if s.get("to_url")]
+        
+        if len(url_sequence) > 2:
+            # 检测重复访问模式
+            for i in range(len(url_sequence) - 2):
+                if url_sequence[i] == url_sequence[i+2]:
+                    patterns.append({
+                        "name": f"重复访问模式: {url_sequence[i][:30]}",
+                        "description": f"页面 {url_sequence[i][:30]} 被重复访问",
+                        "trigger": "页面重复访问",
+                    })
+                    break
+        
+        return patterns[:3]
 
     def _compute_quality_score(self, success: int, total: int,
                                pages: int, rules: int) -> float:

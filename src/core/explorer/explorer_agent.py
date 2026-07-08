@@ -248,6 +248,7 @@ class ExplorerAgent:
                 if action.get("success") and action.get("result_url"):
                     page_url = action.get("result_url", "")
                     page_type = "unknown"
+                    key_elements = []
                     
                     # 尝试获取页面信息
                     try:
@@ -256,26 +257,33 @@ class ExplorerAgent:
                         # 处理不同类型的响应
                         if isinstance(page_info, dict):
                             page_type = page_info.get("page_type", "unknown")
-                            key_elements = page_info.get("key_elements", [])
+                            raw_elements = page_info.get("key_elements", [])
+                            # 确保 key_elements 是列表格式
+                            if isinstance(raw_elements, list):
+                                key_elements = raw_elements
+                            elif isinstance(raw_elements, str):
+                                # 如果是字符串，转换为单元素列表
+                                key_elements = [{"text": raw_elements, "type": "button"}]
                         elif isinstance(page_info, str):
                             # 尝试解析 JSON 字符串
                             try:
                                 import json
-                                page_info = json.loads(page_info)
-                                page_type = page_info.get("page_type", "unknown")
-                                key_elements = page_info.get("key_elements", [])
+                                parsed = json.loads(page_info)
+                                if isinstance(parsed, dict):
+                                    page_type = parsed.get("page_type", "unknown")
+                                    raw_elements = parsed.get("key_elements", [])
+                                    if isinstance(raw_elements, list):
+                                        key_elements = raw_elements
+                                    elif isinstance(raw_elements, str):
+                                        key_elements = [{"text": raw_elements, "type": "button"}]
                             except json.JSONDecodeError:
-                                page_type = "unknown"
-                                key_elements = []
-                        else:
-                            page_type = "unknown"
-                            key_elements = []
+                                pass
                         
                         # 记录页面
-                        self._record_page(page_url, page_type, "", True, key_elements)
-                        
-                        # 生成用例
                         if key_elements:
+                            self._record_page(page_url, page_type, "", True, key_elements)
+                            
+                            # 生成用例
                             cases = self._case_designer.generate_from_elements(
                                 page_url, page_type, "", key_elements, "broad"
                             )
