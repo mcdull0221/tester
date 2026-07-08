@@ -1,11 +1,13 @@
 from .code_analyzer import CodeAnalysis
 
 class TestGenerator:
-    def generate(self, analysis: CodeAnalysis, test_name: str) -> str:
+    def generate(self, analysis: CodeAnalysis, test_name: str, source_module: str = None) -> str:
         lines = []
         
         # Imports
         lines.append("import pytest")
+        if source_module:
+            lines.append(f"from {source_module} import *")
         lines.append("")
         
         # Generate tests for functions
