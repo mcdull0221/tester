@@ -1,228 +1,280 @@
-# 智能体探索性测试平台
+# 智能体自动化测试平台
 
 > AI 驱动的多端探索性测试平台 — 给它一个目标（URL/APP/小程序），它自主探索、发现问题、生成用例
 
-## 🎯 核心能力
+## 核心能力
 
+- **AI 自主探索**: VL 视觉模型分析页面 → LLM Brain 决策 → Midscene 执行操作 → 自动发现缺陷
+- **Brain 架构**: LLM 自主决策 + 启发式规则降级 + 5 盲区改进（上下文/风险/Oracle/学习/覆盖度）
 - **三端支持**: Web (Playwright) + Android (adb + Midscene) + 小程序 (adb + VL)
-- **AI 驱动**: VL 视觉模型自动分析页面、决策下一步操作
-- **需求驱动**: 支持从文档/Figma/Calicat 导入需求，带着需求探索
-- **知识沉淀**: 操作经验缓存 + 组件策略库，越用越聪明
-- **异步执行**: 探索任务在子进程运行，UI 不卡顿
+- **用例自动生成**: 从页面交互元素生成测试用例（列表页/表单页/详情页/仪表盘）
+- **经验沉淀**: 探索规则/缺陷模式/聪明度指标，越用越聪明
+- **知识图谱**: 页面节点/导航边/探索路径/步骤，完整记录探索过程
 
-## 📁 项目结构
+## 快速开始
 
-```
-src/
-├── core/                    # 核心引擎
-│   ├── explorer/            # 探索引擎（Agent + Vision + Decision）
-│   ├── data/                # 测试数据生成
-│   ├── comparison/          # 期望对比
-│   └── knowledge/           # 知识库业务层
-├── adapters/                # 平台适配器
-│   ├── base_adapter.py      # 适配器基类
-│   ├── web_adapter.py       # Web 适配器 (Playwright)
-│   ├── android_adapter.py   # Android 适配器 (adb + Midscene)
-│   └── miniprogram_adapter.py # 小程序适配器 (adb + VL)
-├── ai/                      # AI 层
-│   ├── llm_client.py        # LLM 客户端
-│   └── vl_client.py         # VL 视觉模型客户端
-├── inputs/                  # 需求输入层
-│   └── requirement_aggregator.py
-├── storage/                 # 数据存储
-│   ├── knowledge_graph_store.py
-│   └── case_store.py
-└── ui/                      # Streamlit UI
-    ├── app.py               # 入口 + 路由
-    └── pages/               # 8 个页面
-```
+### 环境要求
 
-## 🚀 快速开始
+- Python 3.13+
+- Node.js（Midscene Bridge）
+- Playwright + Chromium
 
 ### 安装依赖
 
 ```bash
-# Python 依赖
 pip install -r requirements.txt
-
-# Node.js 依赖（Midscene）
 npm install
-
-# Playwright 浏览器
 playwright install chromium
-
-# Android 工具
-# 安装 adb 并配置 ANDROID_HOME
 ```
 
 ### 配置环境变量
 
 ```bash
-# VL 模型配置
-export VL_API_BASE="https://ark.cn-beijing.volces.com/api/coding/v1"
-export VL_API_KEY="your-api-key"
-export VL_MODEL_NAME="doubao-seed-2.0-code"
+# VL 视觉模型（必须）
+export MIDSCENE_MODEL_NAME="doubao-seed-2.0-code"
+export MIDSCENE_MODEL_BASE_URL="https://ark.cn-beijing.volces.com/api/coding/v3"
+export MIDSCENE_MODEL_API_KEY="your-api-key"
 
-# LLM 配置
-export LLM_API_KEY="your-api-key"
+# LLM 决策模型（可选，降级到启发式规则）
+export OPENAI_API_KEY="your-api-key"
+export OPENAI_BASE_URL="https://ark.cn-beijing.volces.com/api/v3"
 ```
 
 ### 启动平台
 
 ```bash
-# Web 界面
+# Web 界面（推荐）
 streamlit run src/ui/app.py
 
-# CLI 入口
-python run.py
+# CLI
+python run.py dashboard
 ```
 
-## 📖 使用指南
+## 使用方式
 
-### 1. Web 探索
+### Web UI（7 个页面）
 
-```python
-from src.core.explorer.explorer_agent import ExplorerAgent
-from src.adapters.web_adapter import WebAdapter
+| 页面 | 功能 |
+|------|------|
+| 仪表板 | KPI 概览 + 聪明度指标 + Token 用量 |
+| 新建探索 | 配置目标 URL/策略/步数，启动 AI 探索 |
+| 探索地图 | 力导向图可视化探索树（节点+连线） |
+| 测试用例 | CRUD + 导入导出 + 探索用例自动同步 |
+| 执行历史 | 探索记录列表 + 状态过滤 |
+| 测试报告 | 探索结果 + 截图 + 缺陷列表 |
+| 系统设置 | LLM/平台/设备配置 |
 
-agent = ExplorerAgent()
-adapter = WebAdapter()
-agent.connect(adapter, "https://example.com")
-
-results = agent.explore("https://example.com", strategy="broad")
-print(f"探索完成: {results['steps_taken']} 步")
-```
-
-### 2. Android 探索
-
-```python
-from src.core.explorer.explorer_agent import ExplorerAgent
-from src.adapters.android_adapter import AndroidAdapter
-
-agent = ExplorerAgent()
-adapter = AndroidAdapter()
-agent.connect(adapter, "auto")  # 自动检测设备
-
-results = agent.explore("auto", strategy="broad")
-```
-
-### 3. 小程序探索
-
-```python
-from src.core.explorer.explorer_agent import ExplorerAgent
-from src.adapters.miniprogram_adapter import MiniProgramAdapter
-
-agent = ExplorerAgent()
-adapter = MiniProgramAdapter()
-agent.connect(adapter, "wx1234567890abcdef")  # 小程序 AppID
-
-results = agent.explore("wx1234567890abcdef", strategy="broad")
-```
-
-### 4. 带需求探索
-
-```python
-requirements = {
-    "functional_points": ["用户可以搜索商品", "用户可以下单购买"],
-    "acceptance_criteria": ["搜索框应支持关键词搜索"],
-}
-
-results = agent.explore("https://example.com", requirements=requirements)
-```
-
-## 🏗️ 架构设计
-
-### 适配器模式
-
-```
-BaseAdapter (统一接口)
-├── WebAdapter (Playwright + SessionManager)
-├── AndroidAdapter (adb + @midscene/android)
-└── MiniProgramAdapter (adb + VL 视觉)
-```
-
-### 探索引擎
-
-```
-ExplorerAgent
-├── connect(adapter, target)    # 连接目标
-├── explore(target, requirements) # 运行探索
-│   ├── 截图 → VL 分析 → 决策 → 执行
-│   └── 循环直到停止条件触发
-└── disconnect()                # 断开连接
-```
-
-### 知识库
-
-```
-KnowledgeGraphStore
-├── page_nodes          # 页面节点
-├── navigation_edges    # 导航边
-├── interaction_cache   # 操作经验缓存
-├── interaction_patterns # 组件策略库
-├── test_cases          # 测试用例
-└── explorations        # 探索会话状态
-```
-
-## 🧪 测试
+### CLI 命令
 
 ```bash
-# 运行所有测试
-pytest tests/unit/ -v
+# AI 探索
+python run.py agent explore --url https://example.com --strategy broad --max-steps 50
 
-# 运行核心测试
-pytest tests/unit/test_explorer_agent.py tests/unit/test_adapters.py -v
+# 用例管理
+python run.py list                              # 列出用例
+python run.py import --type excel -i file.xlsx  # 导入
+python run.py export -o cases.xlsx              # 导出
 
-# 真实设备验证
-python scripts/test_real_device.py
-python scripts/test_android_device.py
-python scripts/test_miniprogram_device.py
+# AI 功能
+python run.py generate --module 登录模块         # AI 生成用例
+python run.py review --case-id TC-xxx           # AI 评审用例
+python run.py diagnose --exec-id EXEC-xxx       # AI 诊断失败
+
+# 报告
+python run.py report --plan-id PLAN-xxx --format html
+python run.py analytics --days 30
 ```
 
-## 📊 当前状态
+### Python API
 
-| 功能 | 状态 | 说明 |
-|------|------|------|
-| Web 探索 | ✅ | Playwright + SessionManager |
-| Android 探索 | ✅ | adb + @midscene/android |
-| 小程序探索 | ✅ | adb + VL 视觉 |
-| VL 模型集成 | ✅ | 豆包 Seed VL |
-| 需求驱动 | ✅ | 种子用例 + 期望对比 |
-| 异步执行 | ✅ | 子进程 + SQLite 状态轮询 |
-| UI 界面 | ✅ | 8 个页面 (Streamlit) |
+```python
+from src.core.explorer.explorer_agent import ExplorerAgent
+from src.adapters.midscene_web_adapter import MidsceneWebAdapter
 
-## 📝 文档
+agent = ExplorerAgent()
+adapter = MidsceneWebAdapter()
+agent.connect(adapter, "https://example.com", headless=True)
+
+results = agent.explore(
+    "https://example.com",
+    strategy="broad",
+    max_steps=50,
+)
+print(f"探索完成: {results['steps_taken']} 步, {results['cases_generated']} 用例")
+```
+
+## 架构设计
+
+```
+┌─────────────────────────────────────────────────────────┐
+│                    用户入口层                             │
+│  Streamlit UI (7页面)  │  CLI (25+命令)  │  Python API   │
+├─────────────────────────────────────────────────────────┤
+│                    智能体层                               │
+│  ExplorerAgent (探索主控)  │  TestAgent (4模式路由)        │
+├─────────────────────────────────────────────────────────┤
+│                    Brain 架构                             │
+│  LLMBrain → AgentLoop → DecisionEngine                  │
+│  ├── HeuristicRules (6条快速规则 <100ms)                  │
+│  ├── VLQuotaManager (动态配额)                            │
+│  ├── StateManager (会话状态)                              │
+│  ├── SystemMap (系统理解)                                 │
+│  ├── FeatureFlowTracker (流程追踪)                        │
+│  ├── AdaptiveLearner (自适应学习)                         │
+│  ├── ErrorRecovery (8种错误恢复)                          │
+│  └── 5盲区: ContextCollector / RiskAssessor /             │
+│            OracleEngine / LearningLoop / CoverageModel    │
+├─────────────────────────────────────────────────────────┤
+│                    执行驱动层                              │
+│  Adapter (适配器)              │  Driver (驱动)            │
+│  ├── MidsceneWebAdapter       │  ├── MidsceneBridge       │
+│  ├── WebAdapter               │  ├── ApiRunner            │
+│  ├── AndroidAdapter           │  ├── HybridRunner         │
+│  ├── MiniProgramAdapter       │  └── SessionManager       │
+│  └── HarmonyAdapter           │                           │
+├─────────────────────────────────────────────────────────┤
+│                    存储层                                 │
+│  CaseStore (platform.db)  │  KnowledgeGraphStore         │
+│  (用例CRUD/导入导出)       │  (knowledge_graph.db)        │
+│                            │  (页面/路径/步骤/用例)        │
+│  ExperienceStore (experience.db)                         │
+│  (规则/缺陷模式/指标)                                     │
+├─────────────────────────────────────────────────────────┤
+│                    AI / 外部服务                          │
+│  VL模型(视觉)  │  LLM API(决策)  │  Figma/Calicat(MCP)   │
+└─────────────────────────────────────────────────────────┘
+```
+
+### 探索流程
+
+```
+用户配置 (URL/策略/步数)
+  → ExplorerAgent.explore()
+    → MidsceneWebAdapter.connect()
+    → 循环 (每步):
+        → query_page()          VL 分析页面结构
+        → decision_engine       决策操作 (启发式/VL/降级)
+        → aiAct()               执行操作
+        → _record_step()        记录步骤
+        → _record_page()        记录页面
+        → _record_edge()        记录导航边
+        → test_case_designer    生成测试用例
+        → _check_display_defect 检测显示缺陷
+    → _finalize_path()          完成路径统计
+    → _extract_experience()     提取规则/模式
+    → _generate_report()        生成报告
+```
+
+## 数据库
+
+3 个独立 SQLite 数据库：
+
+| 数据库 | 表数 | 用途 |
+|--------|------|------|
+| `platform.db` | 1 | 测试用例 CRUD + 导入导出 |
+| `knowledge_graph.db` | 11 | 探索路径/页面/步骤/用例/缺陷 |
+| `experience.db` | 4 | 规则/缺陷模式/经验摘要/指标 |
+
+### knowledge_graph.db 核心表
+
+| 表 | 说明 |
+|----|------|
+| `page_tree_nodes` | 页面节点（复合主键 url+page_type） |
+| `navigation_edges` | 页面间导航关系 |
+| `exploration_paths` | 探索路径（含统计） |
+| `exploration_steps` | 探索步骤详情 |
+| `test_cases` | 探索生成的测试用例 |
+| `bugs` | 发现的缺陷 |
+
+## 项目结构
+
+```
+src/
+├── core/                    # 核心引擎
+│   └── explorer/            # 探索引擎（31个文件，Brain架构）
+│       ├── explorer_agent.py    # 主控 Agent
+│       ├── agent_loop.py        # 自主决策循环
+│       ├── llm_brain.py         # LLM 大脑
+│       ├── strategies.py        # 3种探索策略
+│       ├── decision_engine.py   # 统一决策引擎
+│       ├── heuristic_rules.py   # 启发式规则库
+│       ├── test_case_designer.py # 用例生成器
+│       ├── experience_extractor.py # 经验提取
+│       └── brain/ (分散)        # 5盲区组件
+├── storage/                 # 存储层
+│   ├── case_store.py        # 用例 CRUD + 探索用例同步
+│   ├── knowledge_graph_store.py # 知识图谱（11表）
+│   └── experience_store.py  # 经验存储（4表）
+├── adapters/                # 平台适配器（6种）
+├── drivers/                 # 执行驱动（10个文件）
+├── agents/                  # AI 智能体
+├── ui/                      # Streamlit UI（7页面）
+├── cli/                     # CLI 命令（25+子命令）
+├── ai/                      # LLM 客户端
+└── utils/                   # 配置/日志/工具
+```
+
+## 测试
+
+```bash
+# 核心测试（101个通过）
+pytest tests/unit/test_explorer_agent.py tests/unit/test_strategies.py \
+  tests/unit/test_experience_store.py tests/unit/test_rule_engine.py \
+  tests/unit/test_rag_search.py tests/unit/test_report_generator.py \
+  tests/unit/test_state_manager.py tests/unit/test_action_feedback.py \
+  tests/unit/test_error_recovery.py tests/unit/test_system_map.py \
+  tests/unit/test_feature_flow_tracker.py tests/unit/test_heuristic_rules.py \
+  tests/unit/test_vl_quota_manager.py tests/unit/test_decision_engine.py \
+  tests/unit/test_adaptive_learner.py tests/unit/test_context_collector.py \
+  tests/unit/test_risk_assessor.py tests/unit/test_oracle_engine.py \
+  tests/unit/test_coverage_model.py tests/unit/test_learning_loop.py \
+  -v --tb=short -q
+```
+
+## 依赖
+
+| 类别 | 包 | 版本 |
+|------|-----|------|
+| Web 自动化 | playwright | >= 1.48 |
+| DOM 解析 | beautifulsoup4, lxml | >= 4.12, >= 5.3 |
+| AI | openai, anthropic | >= 1.50, >= 0.50 |
+| 向量库 | chromadb | >= 0.5 |
+| Web UI | streamlit | >= 1.40 |
+| 日志 | loguru | >= 0.7 |
+| 测试 | pytest, pytest-cov | >= 8.0, >= 5.0 |
+
+完整依赖见 `requirements.txt`（22个包）。
+
+## 配置文件
+
+| 文件 | 说明 |
+|------|------|
+| `.env` | 主配置（LLM/飞书/TAPD） |
+| `.env.vl` | VL 视觉模型配置 |
+| `.env.midscene` | Midscene 模型配置 |
+| `config/config.yaml` | 应用配置 |
+
+加载顺序：`.env` → `.env.vl` → `.env.midscene`（后者覆盖前者）
+
+## 文档
 
 | 文档 | 说明 |
 |------|------|
-| [设计规格](docs/superpowers/specs/2026-06-22-exploratory-testing-platform-redesign.md) | 完整架构设计 |
-| [Phase 1a 计划](docs/superpowers/plans/2026-06-22-phase1a-core-restructuring.md) | 核心重构 |
-| [Phase 1b 计划](docs/superpowers/plans/2026-06-22-phase1b-async-exploration.md) | 异步化改造 |
-| [Phase 2 计划](docs/superpowers/plans/2026-06-22-phase2-android-support.md) | Android 支持 |
-| [Phase 3 计划](docs/superpowers/plans/2026-06-22-phase3-miniprogram-support.md) | 小程序支持 |
+| `docs/CODE_WIKI.md` | 完整代码 Wiki（架构/模块/Schema/依赖） |
+| `docs/DEV_LOG.md` | 开发日志 |
+| `docs/交接文档.md` | 项目交接文档 |
+| `docs/使用指南.md` | 平台使用指南 |
+| `AGENTS.md` | 项目说明 + 测试命令 |
 
-## 🔧 配置
+## 已知问题
 
-### VL 模型配置
+| 问题 | 说明 |
+|------|------|
+| Windows GBK | 所有 `open()` 必须 `encoding="utf-8"` |
+| VL 性能瓶颈 | 单步 VL 调用 10-30秒，探索易超时 |
+| Midscene Bridge | Node.js 子进程可能崩溃，需重试逻辑 |
+| Streamlit 路由 | 使用 `page_map` dict，非原生 `pages/` 目录 |
 
-编辑 `.env.vl`:
-
-```env
-VL_API_BASE=https://ark.cn-beijing.volces.com/api/coding/v1
-VL_API_KEY=your-api-key
-VL_MODEL_NAME=doubao-seed-2.0-code
-```
-
-### Android 设备配置
-
-```bash
-# 启用 USB 调试
-adb devices -l
-
-# 验证连接
-adb shell getprop ro.product.model
-```
-
-## 📄 License
+## License
 
 MIT License
