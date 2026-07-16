@@ -65,3 +65,10 @@ docs/
 
 # MiMo Code
 .mimocode/
+
+# Temporary debug/test scripts
+scripts/debug_*.py
+scripts/diagnose_*.py
+scripts/check_*.py
+scripts/run_*.py
+scripts/test_*.py
