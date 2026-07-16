@@ -47,8 +47,16 @@ desktop.ini
 .codegraph/
 
 # MCP / Claude
-.claude/plans/
-.claude/settings.local.json
+.claude/
+
+# Agent skills
+.agents/
+
+# Workbuddy
+.workbuddy/
+
+# Streamlit
+.streamlit/
 
 # Node.js (Midscene bridge)
 node_modules/
