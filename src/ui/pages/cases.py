@@ -707,6 +707,14 @@ def _render_functional_cases(db_path: str):
     from src.storage.case_store import CaseStore
     store = CaseStore(db_path)
 
+    # 同步探索生成的用例
+    try:
+        added = store.sync_exploration_cases()
+        if added > 0:
+            st.toast(f"已同步 {added} 条探索用例", icon="🔄")
+    except Exception:
+        pass
+
     try:
         # ── R2: Create Case button ──────────
         col_title, col_create = st.columns([3, 1])
@@ -883,7 +891,7 @@ def _render_api_cases(db_path: str):
     # 使用 data_editor 支持行选择
     edited = st.data_editor(
         df.drop(columns=["_id", "_index"]),
-        use_container_width=True,
+        width="stretch",
         hide_index=True,
         num_rows="fixed",
         key="api_cases_editor",

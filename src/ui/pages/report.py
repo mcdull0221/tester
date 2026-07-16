@@ -300,7 +300,7 @@ def _render_steps(exp: dict):
                 screenshot = screenshots[idx]
                 step_num = int(screenshot.stem.split("_")[1])
                 with col:
-                    st.image(str(screenshot), caption=f"步骤 {step_num}", use_container_width=True)
+                    st.image(str(screenshot), caption=f"步骤 {step_num}", width="stretch")
 
 
 def _render_midscene_reports():

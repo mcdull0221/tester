@@ -334,6 +334,91 @@ class CaseStore(SchemaMigration):
         ).fetchall()
         return [r["module_path"] for r in rows]
 
+    def sync_exploration_cases(self, kg_db_path: str = "data/knowledge_graph.db") -> int:
+        """Sync test cases from knowledge_graph.db into platform.db.
+
+        Deduplicates by (test_item, target_url). Returns number of new cases added.
+        """
+        import os
+        if not os.path.exists(kg_db_path):
+            return 0
+
+        kg_conn = sqlite3.connect(kg_db_path)
+        kg_conn.row_factory = sqlite3.Row
+        try:
+            rows = kg_conn.execute(
+                "SELECT name, priority, source, page_url, steps_json, exploration_path, created_at "
+                "FROM test_cases WHERE source = 'exploration' ORDER BY id"
+            ).fetchall()
+        except Exception:
+            return 0
+        finally:
+            kg_conn.close()
+
+        if not rows:
+            return 0
+
+        # Get existing (test_item, target_url) pairs to deduplicate
+        existing = set()
+        for r in self._conn.execute(
+            "SELECT test_item, target_url FROM test_cases WHERE source_type = 'AI生成'"
+        ).fetchall():
+            existing.add((r["test_item"], r["target_url"]))
+
+        added = 0
+        now = datetime.now(timezone.utc).isoformat()
+        for row in rows:
+            name = row["name"] or ""
+            page_url = row["page_url"] or ""
+            if (name, page_url) in existing:
+                continue
+
+            priority = row["priority"] or "P2"
+            steps_json = row["steps_json"] or "[]"
+            exploration_path = row["exploration_path"] or ""
+            created_at = row["created_at"] or now
+
+            # Generate a stable case_id from exploration path + name
+            case_id = f"EXP-{exploration_path[:8]}-{name[:20]}".replace(" ", "_")
+
+            self._conn.execute("""
+                INSERT OR IGNORE INTO test_cases (
+                    case_id, sub_function, test_item, priority,
+                    preconditions, test_steps, expected_result,
+                    module_path, case_type, exec_method, tags,
+                    source_type, source_file, created_by, created_at,
+                    review_status, status, remark, target_url, exec_mode
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (
+                case_id,
+                name,           # sub_function
+                name,           # test_item
+                priority,
+                f"探索路径: {exploration_path}",  # preconditions
+                steps_json,     # test_steps (JSON string)
+                "",             # expected_result
+                "",             # module_path
+                "探索用例",      # case_type
+                "自动",          # exec_method
+                "[]",           # tags
+                "AI生成",        # source_type
+                "",             # source_file
+                "ExplorerAgent", # created_by
+                created_at,
+                "待评审",        # review_status
+                "启用",          # status
+                f"来自探索路径 {exploration_path}",  # remark
+                page_url,       # target_url
+                "dom",          # exec_mode
+            ))
+            existing.add((name, page_url))
+            added += 1
+
+        if added > 0:
+            self._conn.commit()
+            logger.info(f"[CaseSync] 从 knowledge_graph 同步 {added} 条探索用例")
+        return added
+
     def count(self, *, status: str = None) -> int:
         """Count cases, optionally by status."""
         if status:

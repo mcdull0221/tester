@@ -4,10 +4,30 @@ from __future__ import annotations
 
 import streamlit as st
 import json
+import traceback as _tb
 
 
 def show():
     st.title("🗺️ 探索地图")
+
+    # Temporary debug: capture full traceback for troubleshooting
+    try:
+        _show_inner()
+    except Exception as _exc:
+        st.error(f"页面加载失败: {_exc}")
+        import io
+        buf = io.StringIO()
+        _tb.print_exc(file=buf)
+        st.code(buf.getvalue(), language="python")
+        # Also write to file for post-mortem
+        try:
+            with open("data/map_error.log", "w", encoding="utf-8") as f:
+                f.write(buf.getvalue())
+        except Exception:
+            pass
+
+
+def _show_inner():
 
     # Load data
     kg = None
@@ -111,10 +131,9 @@ def _render_explorer_tree(tree_nodes: list[dict], edges: list[dict]):
         return
 
     st.subheader("交互式探索树")
-    st.caption("节点颜色: 灰=未探索, 蓝=已访问, 绿=有测试用例 | 悬停查看详情")
+    st.caption("节点颜色: 灰=未探索, 绿=已探索 | 线条=导航关系 | 悬停查看详情")
 
     import plotly.graph_objects as go
-    import math
 
     # Build adjacency
     url_map = {}
@@ -124,10 +143,8 @@ def _render_explorer_tree(tree_nodes: list[dict], edges: list[dict]):
         key = f"{url}|{pt}"
         url_map[key] = n
 
-    # Layout: tree layout from edges
-    node_positions = {}
+    # Match edges to nodes
     children_of = {}
-    all_source_keys = set()
     all_target_keys = set()
 
     for e in edges:
@@ -135,61 +152,68 @@ def _render_explorer_tree(tree_nodes: list[dict], edges: list[dict]):
         tgt = e.get("target_url", "")
         src_trigger = e.get("trigger_description", "")
 
-        # Find matching page_types
         src_key = _find_node_key(url_map, src)
         tgt_key = _find_node_key(url_map, tgt)
 
         if src_key and tgt_key:
             children_of.setdefault(src_key, []).append((tgt_key, src_trigger))
-            all_source_keys.add(src_key)
             all_target_keys.add(tgt_key)
 
-    # Find root nodes (no incoming edges)
-    root_keys = [k for k in url_map if k not in all_target_keys]
-    if not root_keys:
-        root_keys = list(url_map.keys())[:1]
+    # ── Force-directed layout (simple spring simulation) ──
+    import random
+    random.seed(42)
+    keys = list(url_map.keys())
+    n_nodes = len(keys)
+    pos = {k: [random.uniform(-10, 10), random.uniform(-10, 10)] for k in keys}
 
-    # Assign positions using BFS
-    level_width = {}
-    level_count = {}
-    queue = [(k, 0) for k in root_keys]
-    visited_set = set()
-
-    while queue:
-        key, level = queue.pop(0)
-        if key in visited_set:
-            continue
-        visited_set.add(key)
-
-        level_count.setdefault(level, 0)
-        x = level_count[level]
-        node_positions[key] = (x * 2.5, -level * 2.0)
-        level_count[level] += 1
-
-        for child_key, _ in children_of.get(key, []):
-            if child_key not in visited_set:
-                queue.append((child_key, level + 1))
-
-    # Add unvisited nodes
-    for key in url_map:
-        if key not in node_positions:
-            max_level = max(level_count.keys()) if level_count else 0
-            x = level_count.get(max_level + 1, 0)
-            node_positions[key] = (x * 2.5, -(max_level + 1) * 2.0)
-            level_count.setdefault(max_level + 1, 0)
-            level_count[max_level + 1] += 1
-
-    # Build traces
-    edge_x, edge_y = [], []
+    # Build edge index for fast lookup
+    edge_list = []
     for src_key, children in children_of.items():
-        if src_key not in node_positions:
-            continue
-        x0, y0 = node_positions[src_key]
         for tgt_key, _ in children:
-            if tgt_key in node_positions:
-                x1, y1 = node_positions[tgt_key]
-                edge_x.extend([x0, x1, None])
-                edge_y.extend([y0, y1, None])
+            edge_list.append((src_key, tgt_key))
+
+    # Spring simulation: attract connected nodes, repel all nodes
+    for _ in range(50):
+        # Repulsion between all pairs (O(n^2) but fine for <200 nodes)
+        for i in range(n_nodes):
+            for j in range(i + 1, n_nodes):
+                dx = pos[keys[i]][0] - pos[keys[j]][0]
+                dy = pos[keys[i]][1] - pos[keys[j]][1]
+                dist = max((dx * dx + dy * dy) ** 0.5, 0.01)
+                force = 50.0 / (dist * dist)
+                fx = dx / dist * force
+                fy = dy / dist * force
+                pos[keys[i]][0] += fx
+                pos[keys[i]][1] += fy
+                pos[keys[j]][0] -= fx
+                pos[keys[j]][1] -= fy
+
+        # Attraction along edges
+        for src_key, tgt_key in edge_list:
+            dx = pos[tgt_key][0] - pos[src_key][0]
+            dy = pos[tgt_key][1] - pos[src_key][1]
+            dist = max((dx * dx + dy * dy) ** 0.5, 0.01)
+            force = (dist - 3.0) * 0.05
+            fx = dx / dist * force
+            fy = dy / dist * force
+            pos[src_key][0] += fx
+            pos[src_key][1] += fy
+            pos[tgt_key][0] -= fx
+            pos[tgt_key][1] -= fy
+
+        # Center gravity
+        for k in keys:
+            pos[k][0] *= 0.95
+            pos[k][1] *= 0.95
+
+    # Build edge traces
+    edge_x, edge_y = [], []
+    for src_key, tgt_key in edge_list:
+        if src_key in pos and tgt_key in pos:
+            x0, y0 = pos[src_key]
+            x1, y1 = pos[tgt_key]
+            edge_x.extend([x0, x1, None])
+            edge_y.extend([y0, y1, None])
 
     edge_trace = go.Scatter(
         x=edge_x, y=edge_y, mode="lines",
@@ -199,7 +223,8 @@ def _render_explorer_tree(tree_nodes: list[dict], edges: list[dict]):
 
     # Node data
     node_x, node_y, node_text, node_color, node_size, node_hover = [], [], [], [], [], []
-    for key, (x, y) in node_positions.items():
+    for key in keys:
+        x, y = pos[key]
         n = url_map.get(key, {})
         url = n.get("url", "")
         pt = n.get("page_type", "unknown")
@@ -216,12 +241,12 @@ def _render_explorer_tree(tree_nodes: list[dict], edges: list[dict]):
         node_x.append(x)
         node_y.append(y)
         node_text.append(label)
-        node_size.append(18 if visited else 12)
+        node_size.append(22 if visited else 14)
 
         if visited:
-            node_color.append("#4CAF50")
+            node_color.append("#2E7D32")
         else:
-            node_color.append("#BDBDBD")
+            node_color.append("#546E7A")
 
         hover = f"<b>{url}</b><br>类型: {pt}<br>状态: {'已探索' if visited else '未探索'}"
         node_hover.append(hover)
@@ -229,7 +254,7 @@ def _render_explorer_tree(tree_nodes: list[dict], edges: list[dict]):
     node_trace = go.Scatter(
         x=node_x, y=node_y, mode="markers+text",
         text=node_text, textposition="top center",
-        textfont=dict(size=10),
+        textfont=dict(size=13, color="#1a1a1a"),
         marker=dict(size=node_size, color=node_color,
                     line=dict(width=1.5, color="#333")),
         hovertext=node_hover, hoverinfo="text",
@@ -243,16 +268,18 @@ def _render_explorer_tree(tree_nodes: list[dict], edges: list[dict]):
         margin=dict(l=20, r=20, t=30, b=20),
         xaxis=dict(showgrid=False, zeroline=False, showticklabels=False),
         yaxis=dict(showgrid=False, zeroline=False, showticklabels=False),
-        height=max(400, len(node_x) * 35),
-        plot_bgcolor="#fafafa",
+        height=max(500, n_nodes * 20),
+        plot_bgcolor="#ffffff",
+        paper_bgcolor="#ffffff",
+        font=dict(color="#1a1a1a"),
     )
 
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(fig, width="stretch")
 
     # Legend
     st.markdown(
-        '<span style="color:#BDBDBD">●</span> 未探索 &nbsp;&nbsp; '
-        '<span style="color:#4CAF50">●</span> 已探索',
+        '<span style="color:#546E7A">●</span> 未探索 &nbsp;&nbsp; '
+        '<span style="color:#2E7D32">●</span> 已探索',
         unsafe_allow_html=True,
     )
 
@@ -315,10 +342,18 @@ def _render_page_list(tree_nodes: list[dict], edges: list[dict]):
             if elements_json:
                 try:
                     elements = json.loads(elements_json) if isinstance(elements_json, str) else elements_json
+                    # 归一化: 确保 elements 是 list
+                    if isinstance(elements, dict):
+                        elements = [{"text": str(v), "type": "element"} for v in elements.values()]
+                    elif isinstance(elements, str):
+                        elements = [{"text": elements, "type": "text"}]
                     if elements:
                         st.markdown("**可交互元素:**")
                         for el in elements[:10]:
-                            st.markdown(f"  - [{el.get('id', '?')}] {el.get('type', '?')}: {el.get('text', '?')}")
+                            if isinstance(el, dict):
+                                st.markdown(f"  - [{el.get('id', '?')}] {el.get('type', '?')}: {el.get('text', '?')}")
+                            else:
+                                st.markdown(f"  - {el}")
                 except (json.JSONDecodeError, TypeError):
                     pass
 
@@ -363,11 +398,12 @@ def _render_test_cases(cases: list[dict]):
         page_url = c.get("page_url", "")
         source = c.get("source", "")
         steps_json = c.get("steps_json", "[]")
+        created_at = (c.get("created_at", "") or "")[:16]
 
         color_map = {"P0": "red", "P1": "orange", "P2": "blue"}
         priority_color = color_map.get(priority, "gray")
 
-        with st.expander(f"[{priority}] {name}  ·  {source}"):
+        with st.expander(f"[{priority}] {name}  ·  {source}  ·  {created_at}"):
             st.caption(f"页面: `{page_url}`")
             try:
                 steps = json.loads(steps_json) if isinstance(steps_json, str) else steps_json
@@ -519,7 +555,8 @@ def _render_defect_patterns():
     for p in patterns:
         sev = p.get("severity", "P2")
         sev_color = {"P0": "red", "P1": "orange", "P2": "blue", "P3": "gray"}.get(sev, "blue")
-        with st.expander(f":{sev_color}[{sev}] {p.get('pattern_name', '?')}"):
+        created = (p.get("created_at", "") or "")[:16]
+        with st.expander(f":{sev_color}[{sev}] {p.get('pattern_name', '?')}  ·  {created}"):
             st.markdown(f"**症状**: {p.get('symptom', '')}")
             st.markdown(f"**触发条件**: {p.get('trigger_condition', '')}")
             st.markdown(f"**出现次数**: {p.get('occurrence_count', 0)}")

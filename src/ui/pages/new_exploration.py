@@ -62,13 +62,13 @@ def _show_exploration_form():
 
     # ── Start Button ──
     if mode == "🎯 单次探索":
-        if st.button("🚀 开始探索", type="primary", use_container_width=True):
+        if st.button("🚀 开始探索", type="primary", width="stretch"):
             if not target:
                 st.error("请输入目标地址")
                 return
             _start_single_exploration(platform, target, extra_config)
     else:
-        if st.button("🚀 开始全自动探索", type="primary", use_container_width=True):
+        if st.button("🚀 开始全自动探索", type="primary", width="stretch"):
             if not target:
                 st.error("请输入目标地址")
                 return

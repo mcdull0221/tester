@@ -83,20 +83,28 @@ class ExplorerAgent:
         # AgentLoop
         self._agent_loop = None
 
+        # Metrics engine (initialized in _init_store)
+        self._metrics = None
+        self._exp_store = None
+
     def connect(self, adapter: BaseAdapter, target: str, **kwargs) -> bool:
         """Connect adapter to target."""
         self._adapter = adapter
         return adapter.connect(target, **kwargs)
 
     def _init_store(self):
-        """Initialize KnowledgeGraphStore and create exploration path."""
+        """Initialize KnowledgeGraphStore, ExperienceStore, MetricsEngine and create exploration path."""
         if self._store:
             return
         try:
             from src.storage.knowledge_graph_store import KnowledgeGraphStore
+            from src.storage.experience_store import ExperienceStore
+            from src.core.explorer.metrics_engine import MetricsEngine
             from datetime import datetime
             import random
             self._store = KnowledgeGraphStore(self._db_path)
+            self._exp_store = ExperienceStore()
+            self._metrics = MetricsEngine(self._exp_store, self._store)
             self._path_id = f"path_{datetime.now().strftime('%Y%m%d%H%M%S')}_{random.randint(1000,9999)}"
             self._store._conn.execute(
                 "INSERT INTO exploration_paths (path_id, root_url, target, strategy, status, created_at) "
@@ -258,11 +266,16 @@ class ExplorerAgent:
                         if isinstance(page_info, dict):
                             page_type = page_info.get("page_type", "unknown")
                             raw_elements = page_info.get("key_elements", [])
-                            # 确保 key_elements 是列表格式
+                            # 归一化: dict → list of values; str → single-item list
                             if isinstance(raw_elements, list):
-                                key_elements = raw_elements
+                                # 归一化列表内每个元素: str → dict
+                                key_elements = [
+                                    el if isinstance(el, dict) else {"text": str(el), "type": "element"}
+                                    for el in raw_elements
+                                ]
+                            elif isinstance(raw_elements, dict):
+                                key_elements = [{"text": str(v), "type": "element"} for v in raw_elements.values()]
                             elif isinstance(raw_elements, str):
-                                # 如果是字符串，转换为单元素列表
                                 key_elements = [{"text": raw_elements, "type": "button"}]
                         elif isinstance(page_info, str):
                             # 尝试解析 JSON 字符串
@@ -273,7 +286,12 @@ class ExplorerAgent:
                                     page_type = parsed.get("page_type", "unknown")
                                     raw_elements = parsed.get("key_elements", [])
                                     if isinstance(raw_elements, list):
-                                        key_elements = raw_elements
+                                        key_elements = [
+                                            el if isinstance(el, dict) else {"text": str(el), "type": "element"}
+                                            for el in raw_elements
+                                        ]
+                                    elif isinstance(raw_elements, dict):
+                                        key_elements = [{"text": str(v), "type": "element"} for v in raw_elements.values()]
                                     elif isinstance(raw_elements, str):
                                         key_elements = [{"text": raw_elements, "type": "button"}]
                             except json.JSONDecodeError:
@@ -299,6 +317,12 @@ class ExplorerAgent:
             # 完成路径
             self._finalize_path(results)
             self._extract_experience(results.get("path_id", ""))
+            if self._metrics:
+                self._metrics.record_exploration_metrics(results.get("path_id", ""))
+                token_summary = self._metrics.get_token_summary()
+                print(f"[ExplorerAgent] Token 用量: {token_summary['total_calls']} 次调用, "
+                      f"~{token_summary['estimated_input_tokens']} input, "
+                      f"~{token_summary['estimated_output_tokens']} output")
             self._generate_report(results.get("path_id", ""))
             
             self._adapter.disconnect()
@@ -387,6 +411,20 @@ class ExplorerAgent:
             else:
                 try:
                     page_info = self._adapter.query_page(query)
+                    if self._metrics:
+                        self._metrics.record_vl_call("query_page")
+                    # 归一化: 字符串 → 尝试解析 JSON
+                    if isinstance(page_info, str):
+                        try:
+                            import json as _json
+                            page_info = _json.loads(page_info)
+                        except (ValueError, TypeError):
+                            # JSON 解析失败，从自然语言中提取基本信息
+                            page_info = {
+                                "page_type": "unknown",
+                                "page_summary": page_info[:200],
+                                "key_elements": [],
+                            }
                     if not isinstance(page_info, dict):
                         page_info = {}
                     # 缓存结果
@@ -396,7 +434,19 @@ class ExplorerAgent:
 
             page_type = page_info.get("page_type", "unknown")
             page_summary = page_info.get("page_summary", "")
-            key_elements = page_info.get("key_elements", [])
+            _raw_elements = page_info.get("key_elements", [])
+            # 归一化: dict → list of values; str → single-item list
+            if isinstance(_raw_elements, list):
+                key_elements = [
+                    el if isinstance(el, dict) else {"text": str(el), "type": "element"}
+                    for el in _raw_elements
+                ]
+            elif isinstance(_raw_elements, dict):
+                key_elements = [{"text": str(v), "type": "element"} for v in _raw_elements.values()]
+            elif isinstance(_raw_elements, str):
+                key_elements = [{"text": _raw_elements, "type": "button"}]
+            else:
+                key_elements = []
 
             # Step 3: Record page in exploration tree
             url = self._adapter.get_page_info().get("url", self._current_url)
@@ -523,6 +573,8 @@ class ExplorerAgent:
 
                 try:
                     result = self._adapter.act_planning(instruction)
+                    if self._metrics:
+                        self._metrics.record_vl_call("act_planning")
                     success = not result.get("error")
                 except Exception as e:
                     print(f"[ExplorerAgent] act_planning failed: {e}")
@@ -620,6 +672,8 @@ class ExplorerAgent:
                         "category": "oracle_failure",
                         "description": f"Oracle 判定失败: {oracle_consensus}",
                         "page_url": url,
+                        "instruction": instruction,
+                        "screenshot_path": step_data.get("screenshot_path", ""),
                     })
                 
                 # 盲区4: 螺旋式学习循环
@@ -679,6 +733,12 @@ class ExplorerAgent:
 
         # Extract experience from this exploration
         self._extract_experience(results.get("path_id", ""))
+        if self._metrics:
+            self._metrics.record_exploration_metrics(results.get("path_id", ""))
+            token_summary = self._metrics.get_token_summary()
+            print(f"[ExplorerAgent] Token 用量: {token_summary['total_calls']} 次调用, "
+                  f"~{token_summary['estimated_input_tokens']} input, "
+                  f"~{token_summary['estimated_output_tokens']} output")
 
         # Generate exploration report
         self._generate_report(results.get("path_id", ""))
@@ -705,6 +765,8 @@ class ExplorerAgent:
                 "页面正常显示，没有白屏、空白区域、报错弹窗、布局错位或元素重叠。"
                 "如果有异常，说明具体问题。如果没有异常，回答'正常'。"
             )
+            if self._metrics:
+                self._metrics.record_vl_call("assert_page")
             return None
         except Exception as e:
             err = str(e)
@@ -760,11 +822,32 @@ class ExplorerAgent:
             gaps = results.get("gaps_found", [])
             for gap in gaps:
                 try:
+                    # 构建丰富的缺陷描述，包含复现步骤和上下文
+                    desc_parts = [gap.get("description", "显示缺陷")]
+                    if gap.get("page_url"):
+                        desc_parts.append(f"页面: {gap['page_url']}")
+                    if gap.get("category"):
+                        desc_parts.append(f"类型: {gap['category']}")
+                    if gap.get("instruction"):
+                        desc_parts.append(f"触发操作: {gap['instruction']}")
+                    if gap.get("screenshot_path"):
+                        desc_parts.append(f"截图: {gap['screenshot_path']}")
+                    # 附加最近 3 步操作记录作为复现步骤
+                    recent_steps = results.get("steps", [])[-3:]
+                    if recent_steps:
+                        step_lines = []
+                        for s in recent_steps:
+                            act = s.get("action", "")
+                            tgt = s.get("target", s.get("element_text", ""))
+                            ok = "✓" if s.get("success") else "✗"
+                            step_lines.append(f"  {ok} {act} → {tgt}")
+                        desc_parts.append("最近操作:\n" + "\n".join(step_lines))
+
                     self._store.add_bug(
                         title=gap.get("description", "显示缺陷")[:100],
                         severity="P2",
                         page_url=gap.get("page_url", ""),
-                        description=gap.get("description", ""),
+                        description="\n".join(desc_parts),
                     )
                 except Exception:
                     pass
@@ -815,7 +898,26 @@ class ExplorerAgent:
             return
         try:
             import json
-            elements_json = json.dumps(elements or [], ensure_ascii=False) if elements else ""
+            import traceback as _tb
+            # 归一化 page_type: dict → str, 非 str → "unknown"
+            if not isinstance(page_type, str):
+                page_type = str(page_type) if page_type else "unknown"
+            # 归一化: 确保 elements 是 list
+            if isinstance(elements, dict):
+                elements = [{"text": str(v), "type": "element"} for v in elements.values()]
+            elif isinstance(elements, str):
+                elements = [{"text": elements, "type": "button"}]
+            elif not isinstance(elements, list):
+                elements = []
+            # 安全检查: 确保列表内每个元素都是 dict
+            safe_elements = []
+            for el in elements:
+                if isinstance(el, dict):
+                    safe_elements.append(el)
+                elif isinstance(el, str):
+                    safe_elements.append({"text": el, "type": "element"})
+            elements = safe_elements
+            elements_json = json.dumps(elements, ensure_ascii=False)
             self._store.upsert_page_node(
                 url=url, page_type=page_type,
                 title=(summary or "")[:200],
@@ -823,28 +925,38 @@ class ExplorerAgent:
                 depth=self._step_count,
             )
         except Exception as e:
-            print(f"[ExplorerAgent] Record page failed: {e}")
+            import traceback as _tb
+            print(f"[ExplorerAgent] 记录页面失败: {e}")
+            _tb.print_exc()
 
     def _record_step(self, step_data, action):
         """Record exploration step in path."""
         if not self._store:
             return
         try:
+            import traceback as _tb
+            # 归一化: 确保 action 是 dict
+            if isinstance(action, str):
+                action = {"type": "unknown", "instruction": action}
+            elif not isinstance(action, dict):
+                action = {"type": "unknown", "instruction": str(action)}
             action_type = action.get("type", action.get("instruction", "aiAct")[:20] if action.get("instruction") else "")
             self._store.record_step(self._path_id, {
-                "step_number": step_data.get("step", 0),
+                "step_number": step_data.get("step", 0) if isinstance(step_data, dict) else 0,
                 "from_url": self._current_url,
-                "to_url": step_data.get("page_url", ""),
-                "from_page_type": step_data.get("page_type", ""),
+                "to_url": step_data.get("page_url", "") if isinstance(step_data, dict) else "",
+                "from_page_type": step_data.get("page_type", "") if isinstance(step_data, dict) else "",
                 "to_page_type": "",
                 "action": action_type,
                 "element_text": action.get("target", action.get("instruction", "")[:50]),
                 "element_type": "",
-                "success": 1 if step_data.get("success") else 0,
-                "screenshot_path": step_data.get("screenshot_path", ""),
+                "success": 1 if (isinstance(step_data, dict) and step_data.get("success")) else 0,
+                "screenshot_path": step_data.get("screenshot_path", "") if isinstance(step_data, dict) else "",
             })
         except Exception as e:
-            print(f"[ExplorerAgent] Record step failed: {e}")
+            import traceback as _tb
+            print(f"[ExplorerAgent] 记录步骤失败: {e}")
+            _tb.print_exc()
 
     def _record_edge(self, from_url: str, to_url: str, trigger: str = ""):
         """Record navigation edge between two pages."""

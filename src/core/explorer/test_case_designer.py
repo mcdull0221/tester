@@ -216,7 +216,7 @@ class TestCaseDesigner:
         return cases
 
     def _generate_generic_cases(self, url: str, page_type: str, elements: list[dict]) -> list[dict]:
-        clickable = [e for e in elements if e.get("type") in ("button", "link")]
+        clickable = [e for e in elements if e.get("type") in ("button", "link", "element", "menu_item", "nav_menu")]
         if clickable:
             return [{
                 "name": f"页面-点击{clickable[0].get('text', '主要按钮')}",
@@ -225,6 +225,17 @@ class TestCaseDesigner:
                 "steps": [
                     {"action": "tap", "target": clickable[0].get("text", ""), "description": f"点击{clickable[0].get('text', '')}"},
                     {"action": "assert", "target": "no_error", "description": "验证无JS报错"},
+                ],
+            }]
+        # 即使没有可点击元素，也生成一个页面加载验证用例
+        if elements:
+            return [{
+                "name": f"页面-验证{page_type}页面加载",
+                "priority": "P2",
+                "page_url": url,
+                "steps": [
+                    {"action": "navigate", "target": url, "description": "访问页面"},
+                    {"action": "assert", "target": "page_loaded", "description": "验证页面正常加载"},
                 ],
             }]
         return []

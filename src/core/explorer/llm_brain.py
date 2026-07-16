@@ -287,15 +287,25 @@ class LLMBrain:
             clickable = []
             for e in context.key_elements:
                 if isinstance(e, dict):
-                    if e.get("type") in ["button", "link", "menu_item"]:
-                        clickable.append(e)
+                    text = (e.get("text", "") or "").strip()
+                    elem_type = e.get("type", "")
+                    # 跳过无文本或结构性元素
+                    if not text or len(text) < 2:
+                        continue
+                    # 跳过纯结构/容器类型
+                    if elem_type in ("header", "statistics", "statistics_cards",
+                                     "container", "layout", "div", "section"):
+                        continue
+                    clickable.append(e)
                 elif isinstance(e, str):
-                    # 字符串格式，假设是按钮文本
-                    clickable.append({"text": e, "type": "button"})
+                    text = e.strip()
+                    if text and len(text) >= 2:
+                        clickable.append({"text": text, "type": "button"})
             
             if clickable:
                 # 优先选择操作类按钮
-                action_keywords = ["创建", "编辑", "删除", "查看", "详情", "订单", "用户"]
+                action_keywords = ["创建", "编辑", "删除", "查看", "详情", "订单", "用户",
+                                   "搜索", "查询", "提交", "保存", "新增", "添加", "导出"]
                 action_buttons = [b for b in clickable 
                                 if any(kw in b.get("text", "") for kw in action_keywords)]
                 if action_buttons:

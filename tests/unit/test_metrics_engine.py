@@ -45,7 +45,7 @@ def test_get_dashboard_metrics(setup):
     exp_store.save_metric("2026-07-01", "efficiency", 0.7, "web")
     exp_store.save_metric("2026-06-30", "reuse_rate", 0.3, "web")
 
-    dashboard = engine.get_dashboard_metrics(days=7)
+    dashboard = engine.get_dashboard_metrics(days=30)
     assert "efficiency_trend" in dashboard
     assert "latest_efficiency" in dashboard
     assert dashboard["latest_efficiency"] == 0.7

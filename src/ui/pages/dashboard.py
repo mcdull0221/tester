@@ -44,6 +44,14 @@ def show():
             except Exception:
                 pass
 
+        # Token 用量
+        if m.get("latest_total_tokens", 0) > 0:
+            st.subheader("🔢 Token 用量（最近）")
+            c1, c2, c3 = st.columns(3)
+            c1.metric("VL 调用次数", f"{m.get('latest_vl_calls', 0)}")
+            c2.metric("预估 Input Tokens", f"{m.get('latest_total_tokens', 0):,}")
+            c3.metric("预估总 Tokens", f"{m.get('latest_total_tokens', 0):,}")
+
         exp_store.close()
         kg_store.close()
     except Exception:
