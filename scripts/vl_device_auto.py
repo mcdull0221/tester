@@ -47,9 +47,9 @@ def do_login(page, context):
         page.wait_for_timeout(500)
 
     # Credentials
-    page.locator('input[placeholder*="用户"]').first.fill('***REMOVED***')
+    page.locator('input[placeholder*="用户"]').first.fill(os.getenv('TEST_USERNAME', ''))
     page.wait_for_timeout(200)
-    page.locator('input[placeholder*="密码"]').fill('***REMOVED***')
+    page.locator('input[placeholder*="密码"]').fill(os.getenv('TEST_PASSWORD', ''))
     page.wait_for_timeout(200)
 
     # Slider

@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 """Calicat OAuth login - capture code from browser redirect."""
-import sys, json, time, hashlib, base64, secrets
+import os, sys, json, time, hashlib, base64, secrets
 from pathlib import Path
 from urllib.parse import urlencode, urlparse, parse_qs
 if sys.platform == 'win32':

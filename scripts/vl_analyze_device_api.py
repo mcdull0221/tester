@@ -31,7 +31,7 @@ PAGES_FILE = PROJECT_ROOT / "config" / "tianxuan_pages.json"
 
 def get_token():
     """Get fresh API token."""
-    payload = json.dumps({"username": "***REMOVED***", "password": "***REMOVED***"}).encode("utf-8")
+    payload = json.dumps({"username": os.getenv("TEST_USERNAME", ""), "password": os.getenv("TEST_PASSWORD", "")}).encode("utf-8")
     req = url_request.Request(
         "https://api.example.com/star_tian_xuan/sys/auth/login",
         data=payload,

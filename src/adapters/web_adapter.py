@@ -1,5 +1,6 @@
 """Web platform adapter — wraps SessionManager for Playwright automation."""
 from __future__ import annotations
+import os
 import sys
 import asyncio
 import time
@@ -10,7 +11,7 @@ class WebAdapter(BaseAdapter):
     """Web adapter using existing SessionManager for browser lifecycle."""
 
     # TianXuan platform domains that require auto-login
-    TIANXUAN_DOMAINS = ["app.example.com", "app.example.com"]
+    TIANXUAN_DOMAINS = ["app.example.com"]
 
     def __init__(self):
         self._session_manager = None
@@ -89,7 +90,7 @@ class WebAdapter(BaseAdapter):
             self._do_tianxuan_login()
     
     def _do_tianxuan_login(self):
-        """Perform TianXuan auto-login with admin credentials."""
+        """Perform auto-login with credentials from environment variables."""
         try:
             # Wait for login form to load
             self._page.wait_for_timeout(1000)
@@ -97,12 +98,12 @@ class WebAdapter(BaseAdapter):
             # Fill username (should already be pre-filled with admin)
             username_input = self._page.locator('input[placeholder*="用户名"], input[name="username"], input[type="text"]').first
             if username_input.is_visible():
-                username_input.fill("***REMOVED***")
+                username_input.fill(os.getenv("TEST_USERNAME", ""))
             
             # Fill password
             password_input = self._page.locator('input[placeholder*="密码"], input[name="password"], input[type="password"]').first
             if password_input.is_visible():
-                password_input.fill("***REMOVED***")
+                password_input.fill(os.getenv("TEST_PASSWORD", ""))
             
             # Handle slider captcha
             slider = self._page.locator('[name="captcha-action"]').first

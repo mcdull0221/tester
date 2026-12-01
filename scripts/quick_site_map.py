@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 """Quick site mapper with login."""
-import sys, json, time
+import os, sys, json, time
 from pathlib import Path
 
 if sys.platform == 'win32':

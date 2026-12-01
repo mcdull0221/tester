@@ -289,8 +289,8 @@ class SessionManager:
                 # Pre-fill credentials for slider login
                 if login_path == '/#/auth/login':
                     try:
-                        page.locator('input[placeholder*="用户名"]').fill('***REMOVED***')
-                        page.locator('input[placeholder*="密码"]').fill('***REMOVED***')
+                        page.locator('input[placeholder*="用户名"]').fill(os.getenv('TEST_USERNAME', ''))
+                        page.locator('input[placeholder*="密码"]').fill(os.getenv('TEST_PASSWORD', ''))
                         logger.info("[SessionManager] Pre-filled credentials")
                     except Exception:
                         pass

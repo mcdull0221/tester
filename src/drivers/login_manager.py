@@ -308,8 +308,8 @@ class LoginManager:
             if not form_data.get('username') or not form_data.get('password'):
                 # Fill manually if not auto-filled
                 logger.info("[LoginManager] Credentials not auto-filled, filling manually")
-                page.locator('input[placeholder*="用户名"]').fill('***REMOVED***')
-                page.locator('input[placeholder*="密码"]').fill('***REMOVED***')
+                page.locator('input[placeholder*="用户名"]').fill(os.getenv('TEST_USERNAME', ''))
+                page.locator('input[placeholder*="密码"]').fill(os.getenv('TEST_PASSWORD', ''))
                 page.wait_for_timeout(500)
 
             # Step 3: Drag the slider (may fail — tianxuan detection is brittle)
@@ -484,8 +484,8 @@ class LoginManager:
                 if not form_data.get('username') or not form_data.get('password'):
                     logger.info("[LoginManager] Pre-filling credentials")
                     try:
-                        page.locator('input[placeholder*="用户名"]').fill('***REMOVED***')
-                        page.locator('input[placeholder*="密码"]').fill('***REMOVED***')
+                        page.locator('input[placeholder*="用户名"]').fill(os.getenv('TEST_USERNAME', ''))
+                        page.locator('input[placeholder*="密码"]').fill(os.getenv('TEST_PASSWORD', ''))
                     except Exception:
                         pass  # Best-effort; user can type manually
 

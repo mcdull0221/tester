@@ -29,7 +29,7 @@ def create_cases(store: CaseStore) -> list[str]:
             sub_function="登录-正常流程",
             test_item="正确账号密码登录成功并跳转首页",
             priority="P0",
-            preconditions="1. 已有有效账号 admin/***REMOVED***\n2. 处于未登录状态",
+            preconditions="1. 已有有效账号 test_user/test_password\n2. 处于未登录状态",
             test_steps=[
                 TestStep(step=1, action="打开登录页面",
                          data=BASE_URL, expected="显示登录表单",
@@ -38,7 +38,7 @@ def create_cases(store: CaseStore) -> list[str]:
                          data="admin", expected="用户名输入框显示admin",
                          selector_hint="用户名输入框"),
                 TestStep(step=3, action="输入密码",
-                         data="***REMOVED***", expected="密码输入框已填入",
+                         data="test_password", expected="密码输入框已填入",
                          selector_hint="密码输入框"),
                 TestStep(step=4, action="点击登录按钮",
                          data="", expected="成功登录跳转首页",

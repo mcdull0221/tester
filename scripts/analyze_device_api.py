@@ -3,7 +3,7 @@
 Analyze device module via API data (no browser needed).
 Fetches device data via TianXuan API, analyzes structure, stores in knowledge graph.
 """
-import json, sys
+import json, os, sys
 from pathlib import Path
 from datetime import datetime
 from urllib import request as url_request
@@ -17,7 +17,7 @@ PAGES_FILE = PROJECT_ROOT / "config" / "tianxuan_pages.json"
 
 
 def get_token():
-    payload = json.dumps({"username": "***REMOVED***", "password": "***REMOVED***"}).encode("utf-8")
+    payload = json.dumps({"username": os.getenv("TEST_USERNAME", ""), "password": os.getenv("TEST_PASSWORD", "")}).encode("utf-8")
     req = url_request.Request(f"{API_BASE}/sys/auth/login", data=payload,
         headers={"Content-Type": "application/json", "Origin": "https://app.example.com"})
     resp = url_request.urlopen(req, timeout=10)

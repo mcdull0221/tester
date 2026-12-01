@@ -47,9 +47,9 @@ def do_login(page, context):
     if opts.count() > 0:
         opts.first.click()
         page.wait_for_timeout(500)
-    page.locator('input[placeholder*="用户"]').first.fill('***REMOVED***')
+    page.locator('input[placeholder*="用户"]').first.fill(os.getenv('TEST_USERNAME', ''))
     page.wait_for_timeout(200)
-    page.locator('input[placeholder*="密码"]').fill('***REMOVED***')
+    page.locator('input[placeholder*="密码"]').fill(os.getenv('TEST_PASSWORD', ''))
     page.wait_for_timeout(200)
     cdp = context.new_cdp_session(page)
     handle = page.locator('[name="captcha-action"]')

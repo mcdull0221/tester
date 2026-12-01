@@ -80,3 +80,8 @@ scripts/diagnose_*.py
 scripts/check_*.py
 scripts/run_*.py
 scripts/test_*.py
+
+# 敏感与一次性产物
+scripts/_*
+scripts/*.png
+midscene_run/

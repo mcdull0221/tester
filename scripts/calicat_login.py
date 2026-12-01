@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 """Calicat OAuth login - automated via Playwright."""
-import sys, json, time, hashlib, base64, secrets
+import os, sys, json, time, hashlib, base64, secrets
 from pathlib import Path
 if sys.platform == 'win32':
     import asyncio

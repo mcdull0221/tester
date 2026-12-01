@@ -3,7 +3,7 @@
 Build site map from pre-crawled page list (no browser needed).
 Stores page structure in knowledge graph for later VL analysis.
 """
-import json, sys
+import json, os, sys
 from pathlib import Path
 from datetime import datetime
 

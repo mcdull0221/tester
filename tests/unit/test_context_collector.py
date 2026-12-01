@@ -8,12 +8,12 @@ def test_collect_basic_context():
     collector = ContextCollector()
     context = collector.collect(
         "https://app.example.com/admin/dashboard",
-        {"username": "admin", "password": "***REMOVED***"}
+        {"username": "test_user", "password": "test_password"}
     )
     
     assert context.environment.base_url == "https://app.example.com/admin/dashboard"
-    assert context.account.username == "admin"
-    assert context.account.password == "***REMOVED***"
+    assert context.account.username == "test_user"
+    assert context.account.password == "test_password"
 
 
 def test_collect_with_requirements():

@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 """Auto-login to TianXuan SPA with slider captcha automation."""
-import sys, json, time
+import os, sys, json, time
 if sys.platform == 'win32':
     import asyncio
     if 'Proactor' not in type(asyncio.get_event_loop_policy()).__name__:
@@ -77,9 +77,9 @@ def run():
     # Step 3: Fill credentials
     print("Step 3: Filling credentials...")
     try:
-        page.locator('input[placeholder*="用户名"]').fill('***REMOVED***')
+        page.locator('input[placeholder*="用户名"]').fill(os.getenv('TEST_USERNAME', ''))
         page.wait_for_timeout(300)
-        page.locator('input[placeholder*="密码"]').fill('***REMOVED***')
+        page.locator('input[placeholder*="密码"]').fill(os.getenv('TEST_PASSWORD', ''))
         page.wait_for_timeout(300)
         print("  Credentials filled")
     except Exception as e:

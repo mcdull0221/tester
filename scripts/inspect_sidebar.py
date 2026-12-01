@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 """Inspect TianXuan sidebar DOM structure."""
-import sys, json, time
+import os, sys, json, time
 if sys.platform == 'win32':
     import asyncio
     if 'Proactor' not in type(asyncio.get_event_loop_policy()).__name__:

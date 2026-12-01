@@ -73,8 +73,8 @@ class MidsceneWebAdapter(BaseAdapter):
             return
 
         # Determine credentials: use provided or fallback to defaults
-        username = self._username or "admin"
-        password = self._password or "admin"
+        username = self._username or ""
+        password = self._password or ""
 
         # If URL has hash route (SPA), navigate to login page
         if "#" in self._target_url:

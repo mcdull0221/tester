@@ -508,7 +508,7 @@ if __name__ == "__main__":
 def do_login(page, context):
     """Auto-login to TianXuan SPA using CDP slider captcha automation.
 
-    Flow: Super tenant -> ***REMOVED*** -> drag slider to right end -> login
+    Flow: 示例租户 -> 环境变量中的测试账号 -> 拖拽滑块 to right end -> login
     Returns: True if login succeeded, False otherwise.
     """
     import math
@@ -532,9 +532,9 @@ def do_login(page, context):
         pass
 
     # Step 2: Fill credentials
-    page.locator('input[placeholder*="用户"]').first.fill('***REMOVED***')
+    page.locator('input[placeholder*="用户"]').first.fill(os.getenv('TEST_USERNAME', ''))
     page.wait_for_timeout(200)
-    page.locator('input[placeholder*="密码"]').fill('***REMOVED***')
+    page.locator('input[placeholder*="密码"]').fill(os.getenv('TEST_PASSWORD', ''))
     page.wait_for_timeout(200)
 
     # Step 3: Drag slider to right end via CDP
