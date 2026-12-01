@@ -2,8 +2,8 @@ project:
   name: 智能体自动化测试平台
   version: 0.1.0
 target:
-  base_url: https://app.example.com
-  login_url: https://app.example.com/#/auth/login
+  base_url: 
+  login_url: 
 storage:
   case_store: excel
   excel_path: data/cases/测试用例库.xlsx
@@ -73,12 +73,12 @@ integrations:
   tapd:
     enabled: false
     api_base: https://api.tapd.cn
-    api_user: ***REMOVED***
-    api_password: ***REMOVED***
+    api_user: 
+    api_password: 
     workspace_id: ''
   feishu:
     enabled: false
-    webhook_url: https://open.feishu.cn/open-apis/bot/v2/hook/***REMOVED***
+    webhook_url: 
     app_id: ''
     app_secret: ''
     bitable:
@@ -88,11 +88,11 @@ integrations:
     enabled: false
     config_path: ~/.lark-cli/config.yaml
 ai:
-  generation_model: deepseek-v4-flash
-  execution_model: deepseek-v4-flash
-  diagnostic_model: deepseek-v4-flash
-  review_model: deepseek-v4-pro
-  max_tokens_per_call: 16384
+  generation_model: 
+  execution_model: 
+  diagnostic_model: 
+  review_model: 
+  max_tokens_per_call: 
   temperature:
     generation: 0.3
     execution: 0.1
@@ -129,10 +129,10 @@ mcp:
     auto_sync_on_connect: false
 midscene:
   enabled: true
-  model_name: doubao-seed-2.0-code
-  base_url: https://ark.cn-beijing.volces.com/api/coding/v3
-  api_key: ***REMOVED***
-  model_family: qwen3.5
+  model_name: 
+  base_url: 
+  api_key: 
+  model_family: 
   max_tokens: 4096
   temperature: 0.1
   timeout_ms: 30000
