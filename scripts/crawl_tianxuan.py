@@ -21,9 +21,9 @@ if sys.platform == "win32":
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_PROJECT_ROOT))
 
-TIANXUAN_BASE = "https://app.example.com"
-API_URL = "https://api.example.com/star_tian_xuan/sys/menu/nav/tree"
-AUTH_TOKEN = "***REMOVED***"
+TIANXUAN_BASE = ""
+API_URL = ""
+AUTH_TOKEN = ""
 
 
 # ═══════════════════════════════════════════════════════════════
